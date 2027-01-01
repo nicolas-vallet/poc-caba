@@ -1,0 +1,135 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { world } from './materials';
+
+export type Quality = 'basse' | 'moyenne' | 'haute';
+export const QUALITIES: Quality[] = ['basse', 'moyenne', 'haute'];
+
+export interface Settings { ratio: number; effects: boolean; occlusion: boolean; shadow: number; detail: number; cars: number; people: number }
+export const SETTINGS: Record<Quality, Settings> = {
+  basse: { ratio: 1, effects: false, occlusion: false, shadow: 1024, detail: 5, cars: 22, people: 40 },
+  moyenne: { ratio: 1.25, effects: true, occlusion: false, shadow: 2048, detail: 50, cars: 40, people: 90 },
+  haute: { ratio: 2, effects: true, occlusion: true, shadow: 4096, detail: 90, cars: 56, people: 160 },
+};
+
+/** Darkens creases and the foot of things from the depth of the picture. */
+const OCCLUSION = {
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null as THREE.Texture | null }, uNear: { value: 0.2 }, uFar: { value: 900 },
+    uProj: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) },
+  },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: /* glsl */ `
+    varying vec2 vUv; uniform sampler2D tDiffuse; uniform highp sampler2D tDepth;
+    uniform float uNear, uFar; uniform vec2 uProj, uSize;
+    float depth(vec2 uv) { float d = texture2D(tDepth, uv).x; return uNear * uFar / (uFar - d * (uFar - uNear)); }
+    vec3 place(vec2 uv) { float z = depth(uv); return vec3((uv * 2. - 1.) * uProj * z, -z); }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      float z = depth(vUv), ao = 0.;
+      if (z < 90.) {
+        vec3 p = place(vUv), n = normalize(cross(dFdx(p), dFdy(p)));
+        float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.283;
+        float radius = .9 / z / uProj.y * .5;
+        for (int i = 0; i < 12; i++) {
+          float a = spin + float(i) * 2.39996, r = sqrt((float(i) + .5) / 12.) * min(radius, .12);
+          vec3 v = place(vUv + vec2(cos(a) * uProj.y / uProj.x, sin(a)) * r) - p;
+          float l = length(v) + 1e-4;
+          ao += max(0., dot(n, v) / l - .12 - .002 * z) * smoothstep(1.6, .3, l);
+        }
+        ao = 1. - clamp(ao / 12. * 2.1, 0., .75) * smoothstep(90., 50., z);
+        c.rgb *= mix(ao, 1., smoothstep(1.2, 3., max(c.r, max(c.g, c.b))));
+      }
+      gl_FragColor = c;
+    }`,
+};
+
+/** Small colour grade and vignette, on the finished picture. */
+const GRADE = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: OCCLUSION.vertexShader,
+  fragmentShader: /* glsl */ `
+    varying vec2 vUv; uniform sampler2D tDiffuse;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - .5;
+      float l = dot(c.rgb, vec3(.21, .72, .07));
+      c.rgb = mix(vec3(l), c.rgb, 1.1);
+      c.rgb *= 1. - .2 * smoothstep(.35, .9, length(d) * 1.15);
+      float g = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+      gl_FragColor = vec4(c.rgb + (g - .5) / 200., c.a);
+    }`,
+};
+
+/** Renders the scene, with more or less work on the picture. */
+export class Picture {
+  quality: Quality = 'moyenne';
+  private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private ao: ShaderPass | null = null;
+  private slow = 0;
+  private settle = 3;
+  /** Set to false once the player has chosen. */
+  auto = true;
+  onChange: (q: Quality, s: Settings) => void = () => {};
+
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {}
+
+  set(q: Quality): void {
+    this.quality = q;
+    this.slow = 0;
+    this.settle = 3;
+    this.onChange(q, SETTINGS[q]);
+    this.resize();
+  }
+
+  resize(): void {
+    const s = SETTINGS[this.quality], r = this.renderer;
+    r.setPixelRatio(Math.min(devicePixelRatio, s.ratio));
+    r.setSize(innerWidth, innerHeight, false);
+    this.camera.aspect = innerWidth / innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.composer?.dispose();
+    this.bloom?.dispose();
+    this.composer = this.bloom = this.ao = null;
+    if (!s.effects) return;
+    const size = r.getDrawingBufferSize(new THREE.Vector2());
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    if (s.occlusion) rt.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
+    const c = (this.composer = new EffectComposer(r, rt));
+    c.setPixelRatio(1);
+    c.setSize(size.x, size.y);
+    const first = new RenderPass(this.scene, this.camera);
+    c.addPass(first);
+    if (s.occlusion) {
+      this.ao = new ShaderPass(OCCLUSION);
+      c.addPass(this.ao);
+    }
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.3, 0.5, 1);
+    c.addPass(this.bloom);
+    c.addPass(new OutputPass());
+    c.addPass(new ShaderPass(GRADE));
+  }
+
+  render(dt: number): void {
+    // Step down by itself when the machine cannot follow.
+    if (this.auto && (this.settle -= dt) < 0) {
+      this.slow = dt > 1 / 34 ? this.slow + dt : Math.max(0, this.slow - dt * 0.7);
+      if (this.slow > 2.5 && this.quality !== 'basse') this.set(QUALITIES[QUALITIES.indexOf(this.quality) - 1]);
+    }
+    if (!this.composer) return this.renderer.render(this.scene, this.camera);
+    this.bloom!.strength = 0.06 + 0.1 * world.uNight.value;
+    this.bloom!.threshold = 1.3 - 0.3 * world.uNight.value;
+    if (this.ao) {
+      const u = this.ao.uniforms, h = Math.tan((this.camera.fov * Math.PI) / 360);
+      u.tDepth.value = this.composer.readBuffer.depthTexture;
+      u.uNear.value = this.camera.near;
+      u.uFar.value = this.camera.far;
+      u.uProj.value.set(h * this.camera.aspect, h);
+    }
+    this.composer.render(dt);
+  }
+}

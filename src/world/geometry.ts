@@ -9,13 +9,33 @@ export class MeshBuilder {
   readonly uv: number[] = [];
   readonly wall: number[] = [];
   readonly seed: number[] = [];
+  readonly surf: number[] = [];
+  private s: [number, number, number] = [0.85, 0, 0];
   private c = new THREE.Color();
 
   get empty(): boolean { return this.pos.length === 0; }
 
+  /** Roughness, metalness and EMIT code of what is added next. */
+  mat(roughness = 0.85, metalness = 0, emit = 0): this {
+    this.s = [roughness, metalness, emit];
+    return this;
+  }
+
+  /** Flat face through four points, seen from the side where they turn anticlockwise. */
+  quad(p: [number, number, number][], hex: number): void {
+    const [a, b, c] = p.map((v) => new THREE.Vector3(...v));
+    const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      this.pos.push(...p[i]);
+      this.nor.push(n.x, n.y, n.z);
+      this.uv.push(0, 0);
+    }
+    this.color(hex, 6);
+  }
+
   private color(hex: number, n: number): void {
     this.c.setHex(hex);
-    for (let i = 0; i < n; i++) this.col.push(this.c.r, this.c.g, this.c.b);
+    for (let i = 0; i < n; i++) { this.col.push(this.c.r, this.c.g, this.c.b); this.surf.push(...this.s); }
   }
 
   /** Flat polygon in tile centimetres, at height y, facing up. */
@@ -83,6 +103,7 @@ export class MeshBuilder {
     set('normal', this.nor, 3);
     set('color', this.col, 3);
     set('uv', this.uv, 2);
+    set('aSurf', this.surf, 3);
     set('aWall', this.wall, 4);
     set('aSeed', this.seed, 1);
     return g;

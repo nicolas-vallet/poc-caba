@@ -6,6 +6,7 @@ import { clearOfCrossings } from '../world/tileMesh';
 import { paintCount, parkedMesh, Rig } from './models';
 import { collideVehicle, type Controls, hull, stepVehicle, type VehicleState } from './physics';
 import { SPECS, type VehicleKind } from './specs';
+import type { Driver } from './traffic';
 
 const SHOW = 190;
 
@@ -13,12 +14,14 @@ export class Vehicle implements VehicleState {
   speed = 0;
   steer = 0;
   rig: Rig | null = null;
+  /** Set while the computer drives. */
+  driver: Driver | null = null;
   readonly mesh: THREE.Mesh;
   readonly spec;
 
-  constructor(readonly kind: VehicleKind, readonly paint: number, public x: number, public z: number, public heading: number) {
+  constructor(readonly kind: VehicleKind, readonly paint: number, public x: number, public z: number, public heading: number, lit = false) {
     this.spec = SPECS[kind];
-    this.mesh = parkedMesh(kind, paint);
+    this.mesh = parkedMesh(kind, paint, lit);
     this.place();
   }
 
@@ -57,7 +60,7 @@ export class Fleet {
     return v;
   }
 
-  private remove(v: Vehicle): void {
+  remove(v: Vehicle): void {
     this.all.delete(v);
     this.group.remove(v.mesh);
   }
@@ -67,7 +70,7 @@ export class Fleet {
     const s = this.city.index.tile, list: Vehicle[] = [];
     for (const r of roads) {
       if (r.cls !== 'residential' || r.width < 7) continue;
-      for (const side of r.width >= 9 ? [1, -1] : [1])
+      for (const side of r.width >= (r.oneway === 0 ? 11 : 9) ? [1, -1] : [1])
         walkLine(r.pts, r.length, 12, 6.2, 10, (cx, cz, a) => {
           const o = (r.width / 2 - 1.05) * side;
           const x = cx - Math.sin(a) * o, z = cz + Math.cos(a) * o;
@@ -111,6 +114,9 @@ export class Fleet {
     }
   }
 
+  /** Vehicles within reach of the player, as of the last update. */
+  get close(): readonly Vehicle[] { return this.near; }
+
   nearest(x: number, z: number, within: number): Vehicle | null {
     let best: Vehicle | null = null, d = within;
     for (const v of this.near) {
@@ -126,6 +132,8 @@ export class Fleet {
     for (const v of this.all) {
       const d = Math.hypot(v.x - x, v.z - z);
       v.mesh.visible = !v.rig && d < SHOW;
+      v.mesh.geometry = v.mesh.userData[d < 38 ? 'near' : 'far'];
+      v.mesh.castShadow = d < 95;
       if (d < 30) this.near.push(v);
     }
   }
@@ -144,6 +152,7 @@ export class Fleet {
         px += nx * over * (1 - give);
         pz += nz * over * (1 - give);
         if (give) {
+          if (v.driver) v.driver.stun = 2.5;
           v.x -= nx * over * give;
           v.z -= nz * over * give;
           for (const [o2, r2] of hull(v.spec)) {
@@ -174,6 +183,7 @@ export class Fleet {
   }
 
   enter(v: Vehicle): Rig {
+    v.driver = null;
     v.rig = new Rig(v.kind, v.paint);
     this.group.add(v.rig.group);
     v.mesh.visible = false;

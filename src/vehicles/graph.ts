@@ -1,0 +1,94 @@
+import type { Road, RoadNetwork } from '../map/roads';
+
+/** One direction of travel between two crossings. */
+export interface Edge {
+  road: Road;
+  from: number;
+  to: number;
+  pts: number[];
+  length: number;
+  /** False where traffic may only come the other way (people still walk there). */
+  drivable: boolean;
+  /** True when it runs against the order of the road's points. */
+  reversed: boolean;
+}
+
+export interface Node { x: number; z: number; out: Edge[]; signal: boolean; /** Half width of the widest street. */ half: number }
+
+const key = (x: number, z: number) => `${Math.round(x * 5)},${Math.round(z * 5)}`;
+
+/** Streets cut at every crossing: what traffic and pedestrians move along. */
+export class StreetGraph {
+  readonly nodes: Node[] = [];
+  readonly edges: Edge[] = [];
+
+  constructor(net: RoadNetwork) {
+    const roads = net.roads.filter((r) => r.cls !== 'service' && r.length > 3);
+    const uses = new Map<string, number>();
+    for (const r of roads)
+      for (let i = 0; i < r.pts.length; i += 2) {
+        const end = i === 0 || i === r.pts.length - 2, k = key(r.pts[i], r.pts[i + 1]);
+        uses.set(k, (uses.get(k) ?? 0) + (end ? 2 : 1));
+      }
+    const ids = new Map<string, number>();
+    const node = (x: number, z: number): number => {
+      const k = key(x, z);
+      let id = ids.get(k);
+      if (id === undefined) { ids.set(k, (id = this.nodes.length)); this.nodes.push({ x, z, out: [], signal: false, half: 0 }); }
+      return id;
+    };
+    for (const r of roads) {
+      let start = 0;
+      for (let i = 2; i < r.pts.length; i += 2) {
+        if ((uses.get(key(r.pts[i], r.pts[i + 1])) ?? 0) < 2) continue;
+        const pts = r.pts.slice(start, i + 2), a = node(pts[0], pts[1]), b = node(r.pts[i], r.pts[i + 1]);
+        start = i;
+        let length = 0;
+        for (let k = 2; k < pts.length; k += 2) length += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
+        if (length < 1 || a === b) continue;
+        const back: number[] = [];
+        for (let k = pts.length - 2; k >= 0; k -= 2) back.push(pts[k], pts[k + 1]);
+        for (const e of [
+          { road: r, from: a, to: b, pts, length, drivable: r.oneway !== -1, reversed: false },
+          { road: r, from: b, to: a, pts: back, length, drivable: r.oneway !== 1, reversed: true },
+        ]) {
+          this.edges.push(e);
+          this.nodes[e.from].out.push(e);
+          this.nodes[e.from].half = Math.max(this.nodes[e.from].half, r.width / 2);
+        }
+      }
+    }
+  }
+
+  /** Mark the crossings next to a mapped traffic light. */
+  addSignal(x: number, z: number): void {
+    for (const n of this.nodes) if (n.out.length > 2 && Math.hypot(n.x - x, n.z - z) < n.half + 11) n.signal = true;
+  }
+}
+
+/** Point at distance s along a line, moved `offset` metres to the right of travel. */
+export function along(pts: number[], s: number, offset: number): { x: number; z: number; angle: number } {
+  let at = 0;
+  for (let i = 2; i < pts.length; i += 2) {
+    const ux = pts[i] - pts[i - 2], uz = pts[i + 1] - pts[i - 1], l = Math.hypot(ux, uz);
+    if (s <= at + l || i === pts.length - 2) {
+      const t = l ? (s - at) / l : 0, a = Math.atan2(uz, ux);
+      return { x: pts[i - 2] + ux * t - Math.sin(a) * offset, z: pts[i - 1] + uz * t + Math.cos(a) * offset, angle: a };
+    }
+    at += l;
+  }
+  return { x: pts[0], z: pts[1], angle: 0 };
+}
+
+/** Distance along the line of the point closest to (x, z). */
+export function progress(pts: number[], x: number, z: number): number {
+  let best = Infinity, res = 0, at = 0;
+  for (let i = 2; i < pts.length; i += 2) {
+    const ux = pts[i] - pts[i - 2], uz = pts[i + 1] - pts[i - 1], l = Math.hypot(ux, uz) || 1;
+    const t = Math.min(1, Math.max(0, ((x - pts[i - 2]) * ux + (z - pts[i - 1]) * uz) / (l * l)));
+    const d = Math.hypot(pts[i - 2] + ux * t - x, pts[i - 1] + uz * t - z);
+    if (d < best) { best = d; res = at + t * l; }
+    at += l;
+  }
+  return res;
+}

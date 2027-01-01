@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { ChaseCamera } from './camera';
 import { Input } from './input';
+import { People } from './player/people';
 import { Figure, Player, RADIUS } from './player/player';
 import { CityMap } from './ui/map';
 import { Fleet, type Vehicle } from './vehicles/fleet';
+import { StreetGraph } from './vehicles/graph';
+import { Traffic } from './vehicles/traffic';
 import { City } from './world/city';
-import { night } from './world/materials';
+import { night, prepareMaterials } from './world/materials';
+import { Picture, QUALITIES } from './world/picture';
 import { Sky } from './world/sky';
 
 const STEP = 1 / 120;
@@ -17,27 +21,35 @@ async function start(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.95;
+  renderer.toneMappingExposure = 1.08;
+  prepareMaterials(renderer, renderer.capabilities.maxTextureSize >= 8192 ? 2048 : 1024);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.2, 900);
-  const resize = () => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-    renderer.setSize(innerWidth, innerHeight, false);
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-  };
-  addEventListener('resize', resize);
-  resize();
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.2, 900);
+  const picture = new Picture(renderer, scene, camera);
+  addEventListener('resize', () => picture.resize());
 
-  const sky = new Sky(scene);
+  const sky = new Sky(scene, renderer);
   const fleet = new Fleet(city);
+  const graph = new StreetGraph(city.net);
+  const traffic = new Traffic(graph, fleet);
+  const people = new People(graph);
+  people.height = (x, z) => city.height(x, z);
+  people.push = (x, z, r) => city.collision.push(x, z, r);
+  city.onSignal = (x, z) => graph.addSignal(x, z);
+  picture.onChange = (_, q) => {
+    sky.setShadow(q.shadow);
+    city.detail = q.detail;
+    traffic.target = q.cars;
+    people.target = q.people;
+  };
   const player = new Player();
   const rider = new Figure();
   const input = new Input(canvas);
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
-  const beam = new THREE.SpotLight(0xffe9bd, 0, 60, 0.55, 0.6, 1.2);
-  scene.add(city.group, fleet.group, player.figure.group, beam, beam.target);
+  const beam = new THREE.SpotLight(0xffe9bd, 0, 70, 0.5, 0.7, 1.3);
+  scene.add(city.group, fleet.group, traffic.group, people.group, player.figure.group, beam, beam.target);
+  picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
   const street = city.net.nearest(player.x, player.z);
@@ -126,6 +138,11 @@ async function start(): Promise<void> {
     if (playing && input.hit('KeyM')) togglePlan(!planOpen);
     if (playing && !planOpen) {
       if (input.hit('KeyT')) sky.hour += 2;
+      if (input.hit('KeyG')) {
+        picture.auto = false;
+        picture.set(QUALITIES[(QUALITIES.indexOf(picture.quality) + 1) % QUALITIES.length]);
+        say(`Qualité d'image : ${picture.quality}`, now);
+      }
       if (input.hit('KeyF')) {
         if (!riding) {
           const v = fleet.nearest(player.x, player.z, 2.4);
@@ -147,6 +164,11 @@ async function start(): Promise<void> {
       if (!city.inside(at.x + Math.cos(at.heading) * 6, at.z + Math.sin(at.heading) * 6)) say('Limite de la zone : la suite de la ville viendra plus tard', now);
     }
     input.endFrame();
+    if (!planOpen && city.ready(at.x, at.z, 60)) {
+      const me = { x: at.x, z: at.z, r: riding ? 1 : RADIUS };
+      traffic.update(dt, sky.time, at.x, at.z, riding ? people.obstacles() : [...people.obstacles(), me]);
+      people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
+    }
 
     if (riding?.rig) {
       const v = riding;
@@ -158,7 +180,7 @@ async function start(): Promise<void> {
         rider.ride(v.kind === 'bici' ? pedals : null);
       }
       const cx = Math.cos(v.heading), cz = Math.sin(v.heading), f = v.spec.length / 2;
-      beam.intensity = night.value * 160;
+      beam.intensity = night.value * 260;
       beam.position.set(v.x + cx * f, vehicleY + 0.8, v.z + cz * f);
       beam.target.position.set(v.x + cx * (f + 14), vehicleY, v.z + cz * (f + 14));
       chase.update(dt, v.x, vehicleY, v.z, v.spec.camera.distance, v.spec.camera.height * 0.62, v, city.collision);
@@ -172,7 +194,7 @@ async function start(): Promise<void> {
       shake *= Math.exp(-dt * 9);
     }
 
-    sky.update(playing && !planOpen ? dt : 0, riding ? new THREE.Vector3(riding.x, 0, riding.z) : player.figure.group.position);
+    sky.update(planOpen ? 0 : dt, riding ? new THREE.Vector3(riding.x, 0, riding.z) : player.figure.group.position);
     if (playing && !planOpen) map.drawMini(at.x, at.z, at.heading, chase.yaw, riding ? 0.75 : 1.2);
     if (now > hudAt) {
       hudAt = now + 120;
@@ -194,7 +216,7 @@ async function start(): Promise<void> {
         play.focus();
       }
     }
-    renderer.render(scene, camera);
+    picture.render(dt);
   };
 
   let last = performance.now();
@@ -204,7 +226,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, player, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, people, graph, picture, camera, player, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

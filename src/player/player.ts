@@ -1,12 +1,17 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { finish } from '../vehicles/models';
+import { materials } from '../world/materials';
+import { bodyPieces, HIP, KNEE, Part, type Piece, SEGMENTS, SHOULDER } from './body';
 
 export const RADIUS = 0.32;
 const WALK = 2, RUN = 6.2;
 
-const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c });
-const skin = mat(0xc99a78), shirt = mat(0x75aadb), stripe = mat(0xf4f4f4), jeans = mat(0x2f3b52), shoe = mat(0x1d1d1d), hair = mat(0x2a1d15);
+const LOOK: Record<Part, [hex: number, roughness: number]> = {
+  [Part.Top]: [0xf1f1ee, 0.85], [Part.Bottom]: [0x1d2940, 0.9], [Part.Skin]: [0xc99272, 0.6], [Part.Hair]: [0x1c120c, 0.55], [Part.Shoe]: [0x16171a, 0.6],
+};
 
-/** A simple figure in the colours of the Argentine shirt. Faces +x. */
+/** The player, in the colours of the Argentine shirt. Faces +x. */
 export class Figure {
   readonly group = new THREE.Group();
   private legs: THREE.Group[] = [];
@@ -15,33 +20,36 @@ export class Figure {
   private torso = new THREE.Group();
 
   constructor() {
-    const part = (parent: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
-      const o = new THREE.Mesh(g, m);
-      o.position.set(x, y, z);
-      o.castShadow = true;
-      o.userData.keep = true;
+    const pieces = bodyPieces(false, false);
+    const mesh = (parent: THREE.Object3D, list: THREE.BufferGeometry[], dy: number, dz = 0) => {
+      const o = new THREE.Mesh(mergeGeometries(list).translate(0, -dy, -dz), materials.solid);
+      o.castShadow = o.receiveShadow = true;
       parent.add(o);
-      return o;
     };
-    this.torso.position.y = 0.92;
+    const dress = (p: Piece) => finish(p.geo, LOOK[p.part][0], [LOOK[p.part][1], 0, 0]);
+    const trunk = pieces.filter((p) => p.limb === 0).map(dress);
+    // Sky-blue stripes of the shirt
+    for (const g of trunk.slice(0, 1)) {
+      const at = g.attributes.position, c = g.attributes.color, blue = new THREE.Color(0x5b9bd5);
+      for (let i = 0; i < at.count; i += 3) {
+        const z = at.getZ(i) + at.getZ(i + 1) + at.getZ(i + 2), x = (at.getX(i) + at.getX(i + 1) + at.getX(i + 2)) / 0.68;
+        if (Math.floor((Math.atan2(z, x) / Math.PI + 1) * SEGMENTS / 2) % 2) for (let k = 0; k < 3; k++) c.setXYZ(i + k, blue.r, blue.g, blue.b);
+      }
+    }
+    this.torso.position.y = HIP;
+    mesh(this.torso, trunk, HIP);
     this.group.add(this.torso);
-    part(this.torso, new THREE.CapsuleGeometry(0.17, 0.3, 4, 10).scale(0.8, 1, 1.15), shirt, 0, 0.27, 0);
-    for (const z of [-0.1, 0, 0.1]) part(this.torso, new THREE.BoxGeometry(0.285, 0.34, 0.045), stripe, 0, 0.27, z);
-    part(this.torso, new THREE.SphereGeometry(0.125, 14, 12).scale(1, 1.15, 0.92), skin, 0.02, 0.7, 0);
-    part(this.torso, new THREE.SphereGeometry(0.132, 14, 10, 0, Math.PI * 2, 0, 1.5).scale(1, 1.1, 0.96), hair, 0, 0.72, 0);
-    for (const z of [-1, 1]) {
-      const arm = new THREE.Group();
-      arm.position.set(0, 0.47, z * 0.24);
-      part(arm, new THREE.CapsuleGeometry(0.055, 0.16, 3, 8), shirt, 0, -0.1, 0);
-      part(arm, new THREE.CapsuleGeometry(0.043, 0.32, 3, 8), skin, 0, -0.35, 0);
+    for (const side of [-1, 1] as const) {
+      const arm = new THREE.Group(), leg = new THREE.Group(), knee = new THREE.Group();
+      arm.position.set(0, SHOULDER - HIP, 0);
+      mesh(arm, pieces.filter((p) => p.limb === 2 && p.side === side).map(dress), SHOULDER);
       this.torso.add(arm);
       this.arms.push(arm);
-      const leg = new THREE.Group(), knee = new THREE.Group();
-      leg.position.set(0, 0.92, z * 0.1);
-      part(leg, new THREE.CapsuleGeometry(0.08, 0.32, 3, 8), jeans, 0, -0.2, 0);
-      knee.position.y = -0.43;
-      part(knee, new THREE.CapsuleGeometry(0.063, 0.32, 3, 8), jeans, 0, -0.2, 0);
-      part(knee, new THREE.BoxGeometry(0.26, 0.09, 0.1), shoe, 0.05, -0.44, 0);
+      const [thigh, shin, shoe] = pieces.filter((p) => p.limb === 1 && p.side === side).map(dress);
+      leg.position.set(0, HIP, 0);
+      mesh(leg, [thigh], HIP);
+      knee.position.y = KNEE - HIP;
+      mesh(knee, [shin, shoe], KNEE);
       leg.add(knee);
       this.group.add(leg);
       this.legs.push(leg);
@@ -51,11 +59,11 @@ export class Figure {
 
   walk(phase: number, amount: number, airborne: boolean): void {
     this.torso.rotation.z = -0.1 * amount;
-    this.torso.position.y = 0.92;
+    this.torso.position.y = HIP;
     this.torso.position.x = 0;
     [0, 1].forEach((i) => {
       const s = Math.sin(phase + i * Math.PI);
-      this.legs[i].position.set(0, 0.92, this.legs[i].position.z);
+      this.legs[i].position.set(0, HIP, 0);
       this.legs[i].rotation.z = airborne ? 0.4 - i * 0.7 : s * 0.75 * amount;
       this.knees[i].rotation.z = airborne ? -0.7 : -Math.max(0, Math.cos(phase + i * Math.PI)) * 1.1 * amount;
       this.arms[i].rotation.z = -s * 0.7 * amount;
@@ -65,7 +73,7 @@ export class Figure {
   /** Riding pose; `phase` turns the pedals, or is null on a motorbike. */
   ride(phase: number | null): void {
     this.torso.rotation.z = -0.45;
-    this.torso.position.set(0, 0.9, 0);
+    this.torso.position.set(0, HIP - 0.02, 0);
     [0, 1].forEach((i) => {
       const s = phase === null ? 0 : Math.sin(phase + i * Math.PI);
       this.legs[i].rotation.z = phase === null ? 1.25 : 0.95 + s * 0.38;

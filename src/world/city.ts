@@ -3,22 +3,27 @@ import { inPoly, inRing } from '../map/geo';
 import { type Road, RoadNetwork } from '../map/roads';
 import type { MapIndex, RoadTuple, TileData } from '../map/types';
 import { CollisionWorld } from './collision';
-import { buildTile, disposeTile, KERB } from './tileMesh';
+import { LampMap } from './lamps';
+import { buildTile, disposeTile, KERB, type TileMesh } from './tileMesh';
 
 const LOAD = 520, DROP = 700, PARALLEL = 6;
 
-interface Tile { i: number; j: number; data: TileData; group: THREE.Group }
+interface Tile { i: number; j: number; data: TileData; mesh: TileMesh }
 
 /** Streams the map around the player, so its size has no effect on the frame rate. */
 export class City {
   readonly group = new THREE.Group();
   readonly collision = new CollisionWorld();
   onLoad: (key: string, i: number, j: number, roads: Road[]) => void = () => {};
+  onSignal: (x: number, z: number) => void = () => {};
   onDrop: (key: string) => void = () => {};
   private tiles = new Map<string, Tile>();
   private known: Set<string>;
   private pending = new Set<string>();
   private queue: { key: string; i: number; j: number; data: TileData }[] = [];
+  private lampMap = new LampMap();
+  /** Distance up to which tiles show balconies, full trees and grass. */
+  detail = 60;
   private roadsIn = new Map<string, Road[]>();
 
   private constructor(readonly index: MapIndex, readonly net: RoadNetwork, private base: string) {
@@ -32,7 +37,7 @@ export class City {
       }
       for (const k of keys) this.roadsIn.set(k, [...(this.roadsIn.get(k) ?? []), r]);
     }
-    const base0 = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshLambertMaterial({ color: 0x8f897e }));
+    const base0 = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: 0x5f5b54, roughness: 1 }));
     base0.rotation.x = -Math.PI / 2;
     base0.position.y = -0.3;
     this.group.add(base0);
@@ -80,15 +85,24 @@ export class City {
       const { key, i, j, data } = next;
       this.pending.delete(key);
       const roads = this.roadsIn.get(key) ?? [];
-      const group = buildTile(key, i, j, this.index.tile, data, this.net, roads, this.collision);
-      this.group.add(group);
-      this.tiles.set(key, { i, j, data, group });
+      const mesh = buildTile(key, i, j, this.index.tile, data, this.net, roads, this.collision);
+      this.group.add(mesh.group);
+      this.tiles.set(key, { i, j, data, mesh });
+      this.lampMap.dirty = true;
       this.onLoad(key, i, j, roads);
+      for (const f of data.f ?? []) if (f[3] === 'light') this.onSignal(i * this.index.tile + f[0] / 100, j * this.index.tile + f[1] / 100);
     }
+    for (const t of this.tiles.values()) {
+      const close = this.distance(t.i, t.j, x, z) < this.detail;
+      for (const o of t.mesh.near) o.visible = close;
+      for (const o of t.mesh.far) o.visible = !close;
+    }
+    const near = [...this.tiles.values()].filter((t) => this.distance(t.i, t.j, x, z) < 320);
+    this.lampMap.update(x, z, near.flatMap((t) => t.mesh.lamps), near.flatMap((t) => t.mesh.shops));
     for (const [key, t] of this.tiles)
       if (this.distance(t.i, t.j, x, z) > DROP) {
-        this.group.remove(t.group);
-        disposeTile(t.group);
+        this.group.remove(t.mesh.group);
+        disposeTile(t.mesh.group);
         this.collision.remove(key);
         this.tiles.delete(key);
         this.onDrop(key);

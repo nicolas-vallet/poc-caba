@@ -1,0 +1,180 @@
+import * as THREE from 'three';
+import type { Vehicle } from '../vehicles/fleet';
+import { along, type Edge, type StreetGraph } from '../vehicles/graph';
+import type { Obstacle } from '../vehicles/traffic';
+import { materials } from '../world/materials';
+import { crowdGeometry } from './body';
+
+const FAR = 95, DROP = 125;
+const TOPS = [0xe8e6e0, 0x22262c, 0x7fa9cf, 0x8c2f2a, 0x2f4a6b, 0xc7b18a, 0x4c5a44, 0xd4a73a, 0x9a9da0, 0x5b3a58, 0x14345c, 0xb5695a];
+const BOTTOMS = [0x1f2a40, 0x33435f, 0x15161a, 0x6a6152, 0x4a4d52, 0x8d7f67, 0x273022];
+const SKINS = [0xd9a98a, 0xc8906c, 0xe3bb9f, 0xa8704e, 0xb98261, 0x84543a];
+const HAIRS = [0x18110d, 0x2b1b12, 0x4a2f1c, 0x0c0a09, 0x7b5a36, 0x8b8985, 0x5d2a18];
+
+interface Walker {
+  x: number; z: number; heading: number; speed: number; pace: number; phase: number; tall: number;
+  edge: Edge; s: number; side: number; out: number; rest: number; down: number; push: [number, number]; flee: number;
+  tint: number[];
+}
+
+/** Pedestrians on the pavements: one draw call for each of two figures, moved in the shader. */
+export class People {
+  readonly group = new THREE.Group();
+  target = 110;
+  private walkers: Walker[][] = [[], []];
+  private meshes: THREE.InstancedMesh[];
+  private gait: THREE.InstancedBufferAttribute[] = [];
+  private tints: THREE.InstancedBufferAttribute[][] = [];
+  private started = false;
+  static readonly MAX = 90;
+
+  constructor(private graph: StreetGraph, private random: () => number = Math.random) {
+    this.meshes = [false, true].map((woman) => {
+      const g = crowdGeometry(woman, woman), max = People.MAX;
+      const gait = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('aGait', gait);
+      this.gait.push(gait);
+      this.tints.push(['aTop', 'aBottom', 'aSkin', 'aHair'].map((n) => {
+        const a = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+        g.setAttribute(n, a);
+        return a;
+      }));
+      const m = new THREE.InstancedMesh(g, materials.people, max);
+      m.frustumCulled = false;
+      m.castShadow = m.receiveShadow = true;
+      m.count = 0;
+      this.group.add(m);
+      return m;
+    });
+  }
+
+  height: (x: number, z: number) => number = () => 0.15;
+  /** How far to move a person who walks into a wall or a pole. */
+  push: (x: number, z: number, r: number) => [number, number] | null = () => null;
+
+  private spawn(kind: number, x: number, z: number): void {
+    for (let n = 0; n < 30; n++) {
+      const e = this.graph.edges[Math.floor(this.random() * this.graph.edges.length)];
+      if (e.length < 30) continue;
+      const side = this.random() < 0.5 ? 1 : -1, out = 1.45 + this.random() * 0.85, s = 10 + this.random() * (e.length - 20);
+      // Starts near the kerb, where there is no wall yet.
+      const p = along(e.pts, s, side * (e.road.width / 2 + 0.7)), d = Math.hypot(p.x - x, p.z - z);
+      if (d > FAR || d < (this.started ? 55 : 5) || this.push(p.x, p.z, 0.28)) continue;
+      const pick = (l: number[]) => l[Math.floor(this.random() * l.length)];
+      const pace = 1.05 + this.random() * 0.6;
+      this.walkers[kind].push({
+        x: p.x, z: p.z, heading: p.angle, speed: pace, pace, phase: this.random() * 6, tall: (kind ? 0.93 : 1) + this.random() * 0.1 - 0.04,
+        edge: e, s, side, out, rest: this.random() < 0.1 ? 20 + this.random() * 60 : 0, down: 0, push: [0, 0], flee: 0,
+        tint: [pick(TOPS), pick(BOTTOMS), pick(SKINS), pick(HAIRS)],
+      });
+      return;
+    }
+  }
+
+  /** At a corner: carry on round the block or cross, never walk through the middle. */
+  private turn(w: Walker): void {
+    const out = this.graph.nodes[w.edge.to].out.filter((e) => e.to !== w.edge.from && e.length > 8);
+    const list = out.length ? out : this.graph.nodes[w.edge.to].out;
+    let best: { e: Edge; side: number; d: number } | null = null;
+    for (const e of list)
+      for (const side of [-1, 1]) {
+        const p = along(e.pts, this.margin(e, 0), side * (e.road.width / 2 + w.out));
+        const d = Math.hypot(p.x - w.x, p.z - w.z) * (0.5 + this.random());
+        if (!best || d < best.d) best = { e, side, d };
+      }
+    if (best) Object.assign(w, { edge: best.e, side: best.side, s: this.margin(best.e, 0) });
+  }
+
+  /** Distance from a crossing where its own pavement begins. */
+  private margin(e: Edge, end: 0 | 1): number {
+    return Math.min(e.length * 0.45, this.graph.nodes[end ? e.to : e.from].half + w_(e));
+  }
+
+  update(dt: number, x: number, z: number, player: Obstacle | null, vehicles: Iterable<Vehicle>): void {
+    const fast = [...vehicles].filter((v) => v.speed > 2.5 || v.speed < -2.5);
+    this.walkers.forEach((list, kind) => {
+      for (let n = 0; list.length < Math.min(People.MAX, this.target / 2) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
+      for (let i = list.length - 1; i >= 0; i--) if (Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);
+      for (const w of list) this.step(w, dt, player, fast);
+      this.draw(kind, list);
+    });
+    this.started = true;
+  }
+
+  private step(w: Walker, dt: number, player: Obstacle | null, fast: Vehicle[]): void {
+    if (w.down > 0) {
+      w.down -= dt;
+      w.x += w.push[0] * dt;
+      w.z += w.push[1] * dt;
+      w.push[0] *= Math.exp(-dt * 3);
+      w.push[1] *= Math.exp(-dt * 3);
+      return;
+    }
+    let want = w.rest > 0 ? 0 : w.pace;
+    w.rest -= dt;
+    w.flee -= dt;
+    for (const v of fast) {
+      const dx = w.x - v.x, dz = w.z - v.z;
+      if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue;
+      const c = Math.cos(v.heading) * Math.sign(v.speed), s = Math.sin(v.heading) * Math.sign(v.speed), f = dx * c + dz * s, l = -dx * s + dz * c;
+      if (v.distance(w.x, w.z) < 0.25) {
+        w.down = 4.5;
+        w.push = [c * Math.abs(v.speed) * 0.7, s * Math.abs(v.speed) * 0.7];
+        w.heading = v.heading + Math.PI;
+      } else if (v.rig && f > 0 && f < 13 && Math.abs(l) < v.spec.width / 2 + 0.9) {
+        // Jump aside, away from the path of the vehicle
+        w.heading = v.heading + (l > 0 ? Math.PI / 2 : -Math.PI / 2);
+        w.flee = 0.5;
+      }
+    }
+    if (w.flee > 0) want = 5;
+    else {
+      if (w.s >= w.edge.length - this.margin(w.edge, 1)) this.turn(w);
+      const t = along(w.edge.pts, w.s, w.side * (w.edge.road.width / 2 + w.out)), d = Math.hypot(t.x - w.x, t.z - w.z);
+      if (d < 1.4) w.s += w.pace * dt * 1.6;
+      if (want) {
+        const a = Math.atan2(t.z - w.z, t.x - w.x) - w.heading;
+        if (d > 0.3) w.heading += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 5);
+      }
+    }
+    w.speed += (want - w.speed) * Math.min(1, dt * 6);
+    w.x += Math.cos(w.heading) * w.speed * dt;
+    w.z += Math.sin(w.heading) * w.speed * dt;
+    const wall = this.push(w.x, w.z, 0.28);
+    if (wall) {
+      w.x += wall[0];
+      w.z += wall[1];
+      // Walk further from the wall, or from the tree.
+      const a = along(w.edge.pts, w.s, 0).angle, outward = (-Math.sin(a) * wall[0] + Math.cos(a) * wall[1]) * w.side;
+      w.out = Math.min(3, Math.max(0.5, w.out + Math.sign(outward) * dt * 0.9));
+    }
+    if (player) {
+      const dx = w.x - player.x, dz = w.z - player.z, d = Math.hypot(dx, dz) || 1, min = player.r + 0.3;
+      if (d < min) { w.x = player.x + (dx / d) * min; w.z = player.z + (dz / d) * min; }
+    }
+    w.phase += w.speed * dt * (w.speed > 3 ? 2.2 : 4.1) / w.tall;
+  }
+
+  private draw(kind: number, list: Walker[]): void {
+    const mesh = this.meshes[kind], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
+    list.forEach((w, i) => {
+      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z), w.z), q.setFromAxisAngle(up, -w.heading), one));
+      this.gait[kind].setXYZW(i, w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, (4.5 - w.down) * 4, w.down * 1.6) : 0, w.tall);
+      this.tints[kind].forEach((a, k) => { c.setHex(w.tint[k]); a.setXYZ(i, c.r, c.g, c.b); });
+    });
+    mesh.count = list.length;
+    mesh.instanceMatrix.needsUpdate = this.gait[kind].needsUpdate = true;
+    for (const a of this.tints[kind]) a.needsUpdate = true;
+  }
+
+  /** Those who stand on or near the carriageway, for the traffic to avoid. */
+  obstacles(): Obstacle[] {
+    return this.walkers.flat().filter((w) => w.down > 0 || this.height(w.x, w.z) < 0.1).map((w) => ({ x: w.x, z: w.z, r: 0.3 }));
+  }
+
+  positions(): { x: number; z: number }[] { return this.walkers.flat(); }
+
+  get count(): number { return this.walkers[0].length + this.walkers[1].length; }
+}
+
+const w_ = (e: Edge) => (e.road.width > 10 ? 3.4 : 2.6);
