@@ -1,0 +1,124 @@
+import * as THREE from 'three';
+import { inPoly, inRing } from '../map/geo';
+import { type Road, RoadNetwork } from '../map/roads';
+import type { MapIndex, RoadTuple, TileData } from '../map/types';
+import { CollisionWorld } from './collision';
+import { buildTile, disposeTile, KERB } from './tileMesh';
+
+const LOAD = 520, DROP = 700, PARALLEL = 6;
+
+interface Tile { i: number; j: number; data: TileData; group: THREE.Group }
+
+/** Streams the map around the player, so its size has no effect on the frame rate. */
+export class City {
+  readonly group = new THREE.Group();
+  readonly collision = new CollisionWorld();
+  onLoad: (key: string, i: number, j: number, roads: Road[]) => void = () => {};
+  onDrop: (key: string) => void = () => {};
+  private tiles = new Map<string, Tile>();
+  private known: Set<string>;
+  private pending = new Set<string>();
+  private queue: { key: string; i: number; j: number; data: TileData }[] = [];
+  private roadsIn = new Map<string, Road[]>();
+
+  private constructor(readonly index: MapIndex, readonly net: RoadNetwork, private base: string) {
+    this.known = new Set(index.tiles.map(([i, j]) => `${i}_${j}`));
+    for (const r of net.roads) {
+      const keys = new Set<string>();
+      for (let k = 2; k < r.pts.length; k += 2) {
+        const n = Math.ceil(Math.hypot(r.pts[k] - r.pts[k - 2], r.pts[k + 1] - r.pts[k - 1]) / 20) || 1;
+        for (let s = 0; s <= n; s++)
+          keys.add(this.key(r.pts[k - 2] + ((r.pts[k] - r.pts[k - 2]) * s) / n, r.pts[k - 1] + ((r.pts[k + 1] - r.pts[k - 1]) * s) / n));
+      }
+      for (const k of keys) this.roadsIn.set(k, [...(this.roadsIn.get(k) ?? []), r]);
+    }
+    const base0 = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshLambertMaterial({ color: 0x8f897e }));
+    base0.rotation.x = -Math.PI / 2;
+    base0.position.y = -0.3;
+    this.group.add(base0);
+  }
+
+  static async load(base: string): Promise<City> {
+    const get = async (f: string) => {
+      const r = await fetch(`${base}/${f}`);
+      if (!r.ok) throw new Error(`${f} : ${r.status}`);
+      return r.json();
+    };
+    const [index, roads] = await Promise.all([get('index.json') as Promise<MapIndex>, get('roads.json') as Promise<RoadTuple[]>]);
+    return new City(index, new RoadNetwork(roads), base);
+  }
+
+  private key(x: number, z: number): string {
+    return `${Math.floor(x / this.index.tile)}_${Math.floor(z / this.index.tile)}`;
+  }
+
+  private distance(i: number, j: number, x: number, z: number): number {
+    const s = this.index.tile;
+    return Math.hypot(Math.max(i * s - x, 0, x - (i + 1) * s), Math.max(j * s - z, 0, z - (j + 1) * s));
+  }
+
+  /** Call once per frame: starts downloads, builds at most one tile, drops far ones. */
+  update(x: number, z: number): void {
+    const wanted = this.index.tiles
+      .map(([i, j]) => ({ i, j, key: `${i}_${j}`, d: this.distance(i, j, x, z) }))
+      .filter((t) => t.d < LOAD && !this.tiles.has(t.key) && !this.pending.has(t.key))
+      .sort((a, b) => a.d - b.d);
+    for (const t of wanted) {
+      if (this.pending.size - this.queue.length >= PARALLEL) break;
+      this.pending.add(t.key);
+      fetch(`${this.base}/tiles/${t.key}.json`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${t.key} : ${r.status}`))))
+        .then((data: TileData) => this.queue.push({ key: t.key, i: t.i, j: t.j, data }))
+        .catch((e) => {
+          console.warn('Tuile indisponible, nouvel essai', e);
+          setTimeout(() => this.pending.delete(t.key), 3000);
+        });
+    }
+    this.queue.sort((a, b) => this.distance(a.i, a.j, x, z) - this.distance(b.i, b.j, x, z));
+    const next = this.queue.shift();
+    if (next) {
+      const { key, i, j, data } = next;
+      this.pending.delete(key);
+      const roads = this.roadsIn.get(key) ?? [];
+      const group = buildTile(key, i, j, this.index.tile, data, this.net, roads, this.collision);
+      this.group.add(group);
+      this.tiles.set(key, { i, j, data, group });
+      this.onLoad(key, i, j, roads);
+    }
+    for (const [key, t] of this.tiles)
+      if (this.distance(t.i, t.j, x, z) > DROP) {
+        this.group.remove(t.group);
+        disposeTile(t.group);
+        this.collision.remove(key);
+        this.tiles.delete(key);
+        this.onDrop(key);
+      }
+  }
+
+  /** True once every tile within `r` metres is built. */
+  ready(x: number, z: number, r = 20): boolean {
+    for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r]]) {
+      const k = this.key(x + dx, z + dz);
+      if (this.known.has(k) && !this.tiles.has(k)) return false;
+    }
+    return true;
+  }
+
+  get loaded(): number { return this.tiles.size; }
+  get busy(): boolean { return this.pending.size > 0; }
+
+  inside(x: number, z: number): boolean {
+    return this.index.limit.some((r) => inRing(r, x, z));
+  }
+
+  onRoad(x: number, z: number): boolean {
+    const t = this.tiles.get(this.key(x, z));
+    if (!t) return false;
+    const s = this.index.tile;
+    return (t.data.r ?? []).some((p) => inPoly(p, (x - t.i * s) * 100, (z - t.j * s) * 100));
+  }
+
+  height(x: number, z: number): number {
+    return this.onRoad(x, z) ? 0 : KERB;
+  }
+}

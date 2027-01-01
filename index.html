@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>GTA CABA : Almagro</title>
+<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in third person or drive a car, taxi, bicycle, motorbike, truck or bus, with a minimap, a full map and a day and night cycle. GTA-like, city explorer.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Vue du jeu"></canvas>
+
+<div id="hud" hidden>
+  <div id="where"><strong id="street"></strong><span id="hood"></span></div>
+  <div id="clock"></div>
+  <canvas id="mini" width="300" height="300" aria-label="Mini-carte"></canvas>
+  <div id="ride" hidden><strong id="speed">0</strong><span>km/h</span><em id="kind"></em></div>
+  <div id="hint" role="status"></div>
+</div>
+
+<div id="plan" hidden>
+  <canvas id="full"></canvas>
+  <p>Cliquez sur un endroit pour vous y rendre. <kbd>M</kbd> ferme le plan.</p>
+</div>
+
+<main id="start">
+  <h1>Almagro</h1>
+  <p>Buenos Aires, rues réelles</p>
+  <button id="play" disabled>Chargement du quartier…</button>
+  <dl>
+    <div><dt><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>marcher, conduire (ou WASD, flèches)</dd></div>
+    <div><dt>Souris</dt><dd>regarder, molette pour zoomer</dd></div>
+    <div><dt><kbd>Maj</kbd></dt><dd>courir</dd></div>
+    <div><dt><kbd>Espace</kbd></dt><dd>sauter, frein à main</dd></div>
+    <div><dt><kbd>F</kbd></dt><dd>monter, descendre</dd></div>
+    <div><dt><kbd>M</kbd></dt><dd>plan du quartier</dd></div>
+    <div><dt><kbd>T</kbd></dt><dd>avancer l'heure</dd></div>
+  </dl>
+  <small>Données © contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, Google Open Buildings, Microsoft</small>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

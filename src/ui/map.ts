@@ -1,0 +1,131 @@
+import { toLonLat } from '../map/geo';
+import type { City } from '../world/city';
+
+const STYLE: Record<string, string> = { primary: '#f3c04b', secondary: '#f0d488', tertiary: '#efe6cc', residential: '#c9ced3' };
+const SCALE = 1; // px per metre in the pre-rendered plan
+
+/** Round minimap and full-screen plan, both cut from one pre-rendered drawing. */
+export class CityMap {
+  private plan = document.createElement('canvas');
+  private x0 = Infinity;
+  private z0 = Infinity;
+  private x1 = -Infinity;
+  private z1 = -Infinity;
+  private view = { cx: 0, cz: 0, k: 1 };
+
+  constructor(private city: City, private mini: HTMLCanvasElement, private full: HTMLCanvasElement) {
+    for (const r of city.index.limit)
+      for (let i = 0; i < r.length; i += 2) {
+        this.x0 = Math.min(this.x0, r[i]); this.x1 = Math.max(this.x1, r[i]);
+        this.z0 = Math.min(this.z0, r[i + 1]); this.z1 = Math.max(this.z1, r[i + 1]);
+      }
+    this.plan.width = Math.ceil((this.x1 - this.x0) * SCALE);
+    this.plan.height = Math.ceil((this.z1 - this.z0) * SCALE);
+    const c = this.plan.getContext('2d')!;
+    c.fillStyle = '#2c3138';
+    c.fillRect(0, 0, this.plan.width, this.plan.height);
+    const path = (p: number[], close: boolean) => {
+      c.beginPath();
+      for (let i = 0; i < p.length; i += 2) c.lineTo((p[i] - this.x0) * SCALE, (p[i + 1] - this.z0) * SCALE);
+      if (close) c.closePath();
+    };
+    c.fillStyle = '#3a4149';
+    for (const r of city.index.hood) { path(r, true); c.fill(); }
+    c.fillStyle = '#4f7b4a';
+    for (const r of city.index.parks) { path(r, true); c.fill(); }
+    c.lineCap = c.lineJoin = 'round';
+    const order = ['service', 'residential', 'tertiary', 'secondary', 'primary'];
+    for (const r of [...city.net.roads].sort((a, b) => order.indexOf(a.cls) - order.indexOf(b.cls))) {
+      c.strokeStyle = STYLE[r.cls] ?? '#8d949b';
+      c.lineWidth = Math.max(3, r.width * 0.9) * SCALE;
+      path(r.pts, false);
+      c.stroke();
+    }
+    c.strokeStyle = '#75aadb';
+    c.lineWidth = 5;
+    c.setLineDash([16, 10]);
+    for (const r of city.index.hood) { path(r, true); c.stroke(); }
+  }
+
+  private arrow(c: CanvasRenderingContext2D, x: number, y: number, a: number, s: number): void {
+    c.save();
+    c.translate(x, y);
+    c.rotate(a);
+    c.beginPath();
+    c.moveTo(s, 0); c.lineTo(-s * 0.7, s * 0.7); c.lineTo(-s * 0.35, 0); c.lineTo(-s * 0.7, -s * 0.7);
+    c.closePath();
+    c.fillStyle = '#ffffff';
+    c.strokeStyle = '#10151b';
+    c.lineWidth = 2;
+    c.fill();
+    c.stroke();
+    c.restore();
+  }
+
+  drawMini(x: number, z: number, heading: number, yaw: number, zoom: number): void {
+    const el = this.mini, c = el.getContext('2d')!, n = el.width, k = (n / 300) * zoom;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = '#20242a';
+    c.fillRect(0, 0, n, n);
+    c.translate(n / 2, n / 2);
+    c.rotate(-yaw - Math.PI / 2);
+    c.scale(k / SCALE, k / SCALE);
+    c.drawImage(this.plan, -(x - this.x0) * SCALE, -(z - this.z0) * SCALE);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    this.arrow(c, n / 2, n / 2, heading - yaw - Math.PI / 2, n * 0.05);
+    const a = -yaw - Math.PI / 2 - Math.PI / 2, r = n / 2 - 15;
+    c.fillStyle = '#10151b';
+    c.beginPath();
+    c.arc(n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r, 12, 0, 7);
+    c.fill();
+    c.fillStyle = '#fff';
+    c.font = '700 15px system-ui, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('N', n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r + 1);
+  }
+
+  drawFull(x: number, z: number, heading: number): void {
+    const el = this.full, dpr = Math.min(2, devicePixelRatio);
+    el.width = el.clientWidth * dpr;
+    el.height = el.clientHeight * dpr;
+    const c = el.getContext('2d')!;
+    const k = Math.min(el.width / (this.x1 - this.x0), el.height / (this.z1 - this.z0)) * 0.94;
+    const cx = (this.x0 + this.x1) / 2, cz = (this.z0 + this.z1) / 2;
+    this.view = { cx, cz, k };
+    const px = (v: number) => el.width / 2 + (v - cx) * k, pz = (v: number) => el.height / 2 + (v - cz) * k;
+    c.drawImage(this.plan, px(this.x0), pz(this.z0), (this.x1 - this.x0) * k, (this.z1 - this.z0) * k);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = `600 ${11 * dpr}px system-ui, sans-serif`;
+    const longest = new Map<string, { l: number; x: number; z: number; a: number }>();
+    for (const r of this.city.net.roads) {
+      if (!r.name || !['primary', 'secondary', 'tertiary'].includes(r.cls)) continue;
+      if ((longest.get(r.name)?.l ?? 0) >= r.length) continue;
+      const i = (r.pts.length >> 2) * 2, j = i >= 2 ? i - 2 : i + 2;
+      let a = Math.atan2(r.pts[i + 1] - r.pts[j + 1], r.pts[i] - r.pts[j]);
+      if (Math.cos(a) < 0) a += Math.PI;
+      longest.set(r.name, { l: r.length, x: (r.pts[i] + r.pts[j]) / 2, z: (r.pts[i + 1] + r.pts[j + 1]) / 2, a });
+    }
+    for (const [name, p] of longest) {
+      c.save();
+      c.translate(px(p.x), pz(p.z));
+      c.rotate(p.a);
+      c.lineWidth = 3.5 * dpr;
+      c.strokeStyle = 'rgba(18,22,28,.9)';
+      c.fillStyle = '#fff';
+      c.strokeText(name.replace('Avenida', 'Av.'), 0, 0);
+      c.fillText(name.replace('Avenida', 'Av.'), 0, 0);
+      c.restore();
+    }
+    this.arrow(c, px(x), pz(z), heading, 10 * dpr);
+  }
+
+  /** World position under a click on the full-screen plan. */
+  pick(e: MouseEvent): { x: number; z: number; lonlat: [number, number] } {
+    const r = this.full.getBoundingClientRect(), s = this.full.width / r.width;
+    const x = this.view.cx + ((e.clientX - r.left) * s - this.full.width / 2) / this.view.k;
+    const z = this.view.cz + ((e.clientY - r.top) * s - this.full.height / 2) / this.view.k;
+    return { x, z, lonlat: toLonLat(this.city.index.origin, x, z) };
+  }
+}
