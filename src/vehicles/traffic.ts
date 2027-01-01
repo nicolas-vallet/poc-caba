@@ -4,6 +4,7 @@ import { night } from '../world/materials';
 import { type Fleet, REACH, Vehicle } from './fleet';
 import { resolve, touch } from './physics';
 import type { BusNetwork, BusRoute, BusStop } from './buses';
+import { BIKE_LANE } from '../map/roads';
 import { along, type Edge, progress, type StreetGraph } from './graph';
 import { paintCount } from './models';
 import type { VehicleKind } from './specs';
@@ -47,6 +48,8 @@ export function laneOffset(e: Edge, bus: boolean, pick: number): number {
   const { width: w, oneway, cls } = e.road;
   if (cls === 'residential' || cls === 'living_street') {
     if (oneway === 0) return w / 4;
+    // Cycle lane on the left, parked cars on the right: the middle of what is left.
+    if (e.road.bike) return (BIKE_LANE - 2.1) / 2;
     // Cars are parked on one side only where the street is under 9 m.
     return w >= 7 && w < 9 ? (e.reversed ? 0.95 : -0.95) : 0;
   }
@@ -107,6 +110,15 @@ export class Traffic {
       this.start(v, e, s, lane, this.choose(e));
       return;
     }
+  }
+
+  /** Puts a vehicle on the move at a given place of a street, if there is room. */
+  launch(kind: VehicleKind, paint: number, e: Edge, s: number): Vehicle | null {
+    const lane = laneOffset(e, false, this.random()), p = along(e.pts, s, lane);
+    if (this.taken(p.x, p.z, 11)) return null;
+    const v = new Vehicle(kind, paint, p.x, p.z, p.angle, true);
+    this.start(v, e, s, lane, this.choose(e));
+    return v;
   }
 
   private taken(x: number, z: number, gap: number): boolean {
@@ -211,10 +223,11 @@ export class Traffic {
       const v = this.cars[i];
       if (!v.driver) this.cars.splice(i, 1); // taken by the player
       else if (v === this.keep) continue;
-      else if (Math.hypot(v.x - x, v.z - z) > DROP || v.driver.waited > 45 && v.driver.goal === null && !v.driver.hold) { this.retire(v); this.cars.splice(i, 1); }
+      else if (Math.hypot(v.x - x, v.z - z) > DROP || v.driver.waited > 45 && (v.driver.goal === null || v.kind === 'ambulancia') && !v.driver.hold) { this.retire(v); this.cars.splice(i, 1); }
     }
     const solid = [...this.fleet.all].filter((v) => Math.hypot(v.x - x, v.z - z) < DROP + 20);
-    this.rank = new Map(this.cars.map((v, i) => [v, i]));
+    // Everybody gives way to a siren.
+    this.rank = new Map(this.cars.map((v, i) => [v, v.siren ? i - 1000 : i]));
     for (const v of this.cars) this.step(v, v.driver!, dt, time, solid, people);
     // Close to the player the physics takes care of contacts; further away this is enough.
     for (const v of this.cars)
@@ -237,7 +250,7 @@ export class Traffic {
     d.s = progress(d.edge.pts, v.x, v.z);
     const half = v.spec.length / 2, left = d.edge.length - d.s, node = this.graph.nodes[d.edge.to];
     const cls = d.edge.road.cls;
-    let want = (cls === 'residential' || cls === 'living_street' ? 8.3 : 13) * d.temper * (v.kind === 'auto' || v.kind === 'taxi' ? 1 : 0.8) * this.pace;
+    let want = (cls === 'residential' || cls === 'living_street' ? 8.3 : 13) * d.temper * (v.siren ? 1.3 : v.kind === 'auto' || v.kind === 'taxi' ? 1 : 0.8) * this.pace;
 
     // Slow down for the bend that comes.
     const a = along(d.edge.pts, d.s, 0).angle, b = d.next ? along(d.next.pts, 0, 0).angle : a;
@@ -281,6 +294,11 @@ export class Traffic {
         if (!hold) this.owner.set(d.edge.to, { v, until: this.clock + 2.6 });
       }
     }
+    if (hold && v.siren) {
+      // A siren goes through the red light, slowly, once nobody crosses.
+      hold = solid.some((o) => o !== v && Math.hypot(o.vx, o.vz) > 1.5 && Math.abs(Math.cos(o.heading - v.heading)) < 0.7 && Math.hypot(o.x - node.x, o.z - node.z) < node.half + 9);
+      want = Math.min(want, 4.5);
+    }
     if (hold) want = Math.min(want, Math.sqrt(2 * 3 * Math.max(0, line - 0.4)));
 
     // Whatever stands in the way.
@@ -297,11 +315,12 @@ export class Traffic {
       // Vehicles coming the other way pass by, parked ones only matter if they stick out.
       const same = Math.cos(o.heading - v.heading);
       if (o.driver && same < -0.7) continue;
+      const urgent = o.siren && !o.driver;
       const first = (this.rank.get(o) ?? 1e9) < mine;
       const reach = (o.spec.length * along_ + o.spec.width * (1 - along_)) / 2, wide = (o.spec.width * along_ + o.spec.length * (1 - along_)) / 2;
       look(o.x, o.z, reach, wide + (o.driver ? 0.15 : 0.02));
       // Give way to what will be there in a moment.
-      if (o.driver && first && same < 0.97 && o.speed > 0.5)
+      if ((o.driver && first || urgent) && same < 0.97 && o.speed > 0.5)
         for (const t of [0.6, 1.2]) look(o.x + Math.cos(o.heading) * o.speed * t, o.z + Math.sin(o.heading) * o.speed * t, reach, wide + 0.2);
     }
     for (const p of people) look(p.x, p.z, p.r, p.r + 0.35);
@@ -309,7 +328,7 @@ export class Traffic {
     const blocked = gap < 3 && !hold && !d.hold && !d.arrived && !d.bus?.open;
     d.waited = v.speed < 0.3 && !d.hold && !d.arrived ? d.waited + dt : 0;
     // Face to face with something that does not move: back off and try again. Not everybody at once.
-    if (blocked && d.waited > 7 + (mine % 5) * 1.5 && gap < 2.3) d.back = 1.6;
+    if (blocked && d.waited > 7 + Math.abs(mine % 5) * 1.5 && gap < 2.3) d.back = 1.6;
 
     // Aim at a point further along the path.
     const side = (lane: number, e: Edge) => (kerb ? e.road.width / 2 - v.spec.width / 2 - 0.28 : lane);
@@ -327,7 +346,7 @@ export class Traffic {
       v.heading += Math.max(-0.5, Math.min(0.5, err)) * -speed * 0.35 * dt;
       if (d.back <= 0) d.waited = 0;
     } else {
-      speed += Math.max(-7.5 * dt, Math.min((v.kind === 'auto' || v.kind === 'taxi' ? 2.6 : 1.5) * v.damage.power * dt, want - speed));
+      speed += Math.max(-7.5 * dt, Math.min((v.kind === 'auto' || v.kind === 'taxi' || v.siren ? 2.6 : 1.5) * v.damage.power * dt, want - speed));
       if (Math.abs(speed) < 0.05) speed = 0;
       const max = (pace / v.spec.wheelbase) * Math.tan(v.spec.lock), rate = Math.max(-max, Math.min(max, (2 * pace * Math.sin(err)) / ahead));
       v.steer += (Math.atan((rate * v.spec.wheelbase) / Math.max(pace, 1)) - v.steer) * Math.min(1, dt * 6);

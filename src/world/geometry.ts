@@ -33,6 +33,9 @@ export class MeshBuilder {
     this.color(hex, 6);
   }
 
+  /** Colour and surface of the last n points pushed by hand. */
+  tint(hex: number, n: number): void { this.color(hex, n); }
+
   private color(hex: number, n: number): void {
     this.c.setHex(hex);
     for (let i = 0; i < n; i++) { this.col.push(this.c.r, this.c.g, this.c.b); this.surf.push(...this.s); }
@@ -83,7 +86,7 @@ export class MeshBuilder {
   }
 
   /** Box centred on (x, z), standing on y, turned by `angle`; offsets are in its own frame. */
-  box(x: number, z: number, angle: number, ox: number, y: number, oz: number, l: number, h: number, w: number, hex: number): void {
+  box(x: number, z: number, angle: number, ox: number, y: number, oz: number, l: number, h: number, w: number, hex: number): this {
     const c = Math.cos(angle), s = Math.sin(angle);
     const at = (dx: number, dz: number): [number, number] => [x + c * (ox + dx) - s * (oz + dz), z + s * (ox + dx) + c * (oz + dz)];
     const q = [at(-l / 2, -w / 2), at(l / 2, -w / 2), at(l / 2, w / 2), at(-l / 2, w / 2)];
@@ -92,6 +95,43 @@ export class MeshBuilder {
       this.upright(a[0], a[1], b[0], b[1], y, y + h, hex);
     }
     this.slab(x + c * ox - s * oz, z + s * ox + c * oz, y + h, angle, l, w, hex);
+    return this;
+  }
+
+  /** Solid of revolution around (ox, oz): profile of [radius, height], from the bottom up. */
+  lathe(ox: number, oz: number, profile: [number, number][], sides: number, hex: number): this {
+    for (let k = 1; k < profile.length; k++) {
+      const [r0, y0] = profile[k - 1], [r1, y1] = profile[k], l = Math.hypot(r1 - r0, y1 - y0) || 1;
+      const out = (y1 - y0) / l, up = -(r1 - r0) / l;
+      for (let i = 0; i < sides; i++) {
+        const a = (i / sides) * 2 * Math.PI, b = ((i + 1) / sides) * 2 * Math.PI;
+        for (const [r, y, t] of [[r0, y0, a], [r1, y1, a], [r1, y1, b], [r0, y0, a], [r1, y1, b], [r0, y0, b]]) {
+          this.pos.push(ox + Math.cos(t) * r, y, oz + Math.sin(t) * r);
+          this.nor.push(Math.cos(t) * out, up, Math.sin(t) * out);
+          this.uv.push(0, 0);
+        }
+      }
+      this.color(hex, sides * 6);
+    }
+    return this;
+  }
+
+  /** Round post with a flat top. */
+  tube(ox: number, oz: number, y: number, h: number, r: number, hex: number, sides = 7, top = r): this {
+    return this.lathe(ox, oz, [[r, y], [top, y + h], [0.001, y + h]], sides, hex);
+  }
+
+  /** Copy of a model drawn around the origin, turned by `angle` and put down at (x, y, z). */
+  stamp(m: MeshBuilder, x: number, y: number, z: number, angle: number, size = 1): void {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    for (let i = 0; i < m.pos.length; i += 3) {
+      const px = m.pos[i] * size, pz = m.pos[i + 2] * size, nx = m.nor[i], nz = m.nor[i + 2];
+      this.pos.push(x + c * px - s * pz, y + m.pos[i + 1] * size, z + s * px + c * pz);
+      this.nor.push(c * nx - s * nz, m.nor[i + 1], s * nx + c * nz);
+    }
+    for (const v of m.col) this.col.push(v);
+    for (const v of m.uv) this.uv.push(v);
+    for (const v of m.surf) this.surf.push(v);
   }
 
   build(): THREE.BufferGeometry {

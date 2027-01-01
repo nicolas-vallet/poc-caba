@@ -3,6 +3,7 @@ import { hash2, inPoly } from '../map/geo';
 import { type Road, type RoadNetwork, walkLine } from '../map/roads';
 import type { FurnitureKind, TileData } from '../map/types';
 import type { CollisionWorld } from './collision';
+import { cycleLanes, dressBuildings, Kit, placeDecor, railings, treePits } from './decor';
 import { MeshBuilder } from './geometry';
 import { type Lamp, lampsOf } from './lamps';
 import { EMIT, materials, signMaterial } from './materials';
@@ -10,6 +11,8 @@ import { signalGroup } from './sky';
 import { buildGrass, buildTrees } from './trees';
 
 export const KERB = 0.15;
+/** Scenery that leaves room for a lamp post. */
+const OVERHEAD = new Set(['hospital', 'ward', 'bay', 'helipad', 'blade', 'mural', 'cross', 'ramp', 'drain', 'pitch']);
 
 const WALLS = [0xe3d8c2, 0xd9cbb0, 0xece6d8, 0xcfc7ba, 0xc9b79a, 0xdcc9a8, 0xb9b4ab, 0xe8dcc8,
   0xb5694c, 0xd8b98e, 0xc98f74, 0xd5d9d0, 0xa9b3a4, 0xe6d3b8, 0xbfae98, 0xa8a29a];
@@ -58,7 +61,7 @@ export function clearOfCrossings(net: RoadNetwork, road: Road, x: number, z: num
 function buildings(d: TileData, walls: MeshBuilder, solid: MeshBuilder, extra: Details): void {
   const shops = (d.s ?? []).map((s) => [s[0] / 100, s[1] / 100]);
   for (const b of d.b ?? []) {
-    const colour = WALLS[b.c % WALLS.length];
+    const colour = b.k ? [0xe9ebe6, 0xe2e0d6, 0xdfe5e4][b.c % 3] : WALLS[b.c % WALLS.length];
     const top = b.h + 0.9 + KERB, seed = b.c / 1000, style = (seed * 13) % 1;
     const railing = (seed * 31) % 1 > 0.35 ? 0x17181a : 0xd9d6cc;
     b.p.forEach((ring, hole) => {
@@ -180,6 +183,12 @@ function furniture(d: TileData, m: MeshBuilder, block: (x: number, z: number, r:
       m.box(x, z, a, 1.9, 2.3, 0.1, 0.07, 0.3, 0.36, 0xf2f2f2);
       for (const o of [-1.5, 0, 1.5]) block(x + Math.cos(a) * o + Math.sin(a) * 0.8, z + Math.sin(a) * o - Math.cos(a) * 0.8, 0.2);
     },
+    // Plain pole, where the City has not put a shelter up
+    stop: (x, z, a) => {
+      m.mat(0.5, 0.4).box(x, z, a, 0, KERB, 0, 0.07, 2.75, 0.07, 0x3a3f45);
+      m.mat(0.5).box(x, z, a, 0.33, 2.3, 0, 0.6, 0.6, 0.04, 0x1d5fa8);
+      block(x, z, 0.08);
+    },
     bench: (x, z, a) => {
       for (const o of [-0.15, 0, 0.15]) m.mat(0.7).box(x, z, a, 0, KERB + 0.4, o, 1.7, 0.05, 0.12, 0x8a6138);
       for (const y of [0.62, 0.8]) m.box(x, z, a, 0, KERB + y, -0.26, 1.7, 0.12, 0.04, 0x8a6138);
@@ -204,15 +213,6 @@ function furniture(d: TileData, m: MeshBuilder, block: (x: number, z: number, r:
       }
       m.mat(0.4, 0, EMIT.sign).box(x, z, a, 3.9, KERB, -0.4, 0.55, 2, 0.16, 0xe8b020);
       for (const o of [-2.5, 0, 2.5]) block(x + Math.cos(a) * o, z + Math.sin(a) * o, 0.5);
-    },
-    subte: (x, z, a) => {
-      m.mat(0.5, 0.3);
-      for (const o of [-0.95, 0.95]) for (let i = 0; i <= 10; i++) m.box(x, z, a, -1.6 + i * 0.32, KERB, o, 0.04, 1, 0.04, 0x1f5a40);
-      for (const o of [-0.95, 0.95]) m.box(x, z, a, 0, KERB + 1, o, 3.3, 0.07, 0.08, 0x1f5a40);
-      for (let i = 0; i < 9; i++) m.mat(0.9).box(x, z, a, -1.35 + i * 0.33, KERB + 0.005 + 0.004 * (9 - i), 0, 0.3, 0.004, 1.8, [0x8b867c, 0x736f67, 0x5c5953, 0x47443f, 0x35332f, 0x262422, 0x1a1917, 0x100f0e, 0x080808][i]);
-      m.mat(0.5, 0.4).box(x, z, a, -1.75, KERB, 0, 0.12, 3.2, 0.12, 0x333333);
-      m.mat(0.4, 0, EMIT.sign).box(x, z, a, -1.75, 2.9, 0, 0.16, 0.75, 1.5, 0xf0c419);
-      block(x, z, 0.95);
     },
     lamp: (x, z, a) => {
       m.mat(0.5, 0.5).box(x, z, a, 0, KERB, 0, 0.12, 3.9, 0.12, 0x23282a);
@@ -252,7 +252,7 @@ function markings(d: TileData, size: number, ox: number, oz: number, net: RoadNe
 
 /** Shop signs and street name plates share one texture per tile. */
 function signs(d: TileData, solid: MeshBuilder): THREE.Mesh | null {
-  const shops = d.s ?? [], corners = d.c ?? [], stops = (d.f ?? []).filter((f) => f[3] === 'bus' && f[4]);
+  const shops = d.s ?? [], corners = d.c ?? [], stops = (d.f ?? []).filter((f) => (f[3] === 'bus' || f[3] === 'stop') && f[4]);
   const total = shops.length + corners.length * 2 + stops.length;
   if (!total) return null;
   const COLS = 3, W = 340, H = 44;
@@ -285,9 +285,11 @@ function signs(d: TileData, solid: MeshBuilder): THREE.Mesh | null {
       b.uv[i + 1] = b.uv[i + 1] ? t[3] : t[1];
     }
   };
+  const cells = new Map<string, number[]>();
   shops.forEach(([x, z, deg, w, text], i) => {
     const bg = palette[Math.floor(hash2(x + i, z) * palette.length)];
     const t = cell(text, bg, bg.startsWith('#f') ? '#1c1c1c' : '#fff7e6');
+    cells.set(text, t);
     const a = (deg * Math.PI) / 180, l = w / 200, cx = x / 100 + Math.sin(a) * 0.12, cz = z / 100 - Math.cos(a) * 0.12;
     face(cx - Math.cos(a) * l, cz - Math.sin(a) * l, cx + Math.cos(a) * l, cz + Math.sin(a) * l, 2.95, 3.65, t);
     // Box of the sign, and an awning over some windows
@@ -303,6 +305,15 @@ function signs(d: TileData, solid: MeshBuilder): THREE.Mesh | null {
       solid.quad([at(-1, 1.24, 2.45), at(1, 1.24, 2.45), at(1, 1.24, 2.22), at(-1, 1.24, 2.22)], hex);
     }
   });
+  // The same name again on a sign square to the wall
+  for (const [x, z, deg, kind, text] of d.d ?? []) {
+    const t = kind === 'blade' && cells.get(text as string);
+    if (!t) continue;
+    const a = (deg * Math.PI) / 180, nx = -Math.sin(a), nz = Math.cos(a), at = (o: number, s: number): [number, number] => [x / 100 + nx * o + Math.cos(a) * 0.045 * s, z / 100 + nz * o + Math.sin(a) * 0.045 * s];
+    solid.mat(0.5).box(x / 100, z / 100, a, 0, 3.78, 0.72, 0.08, 0.42, 1.24, 0x1d2022);
+    face(...at(1.32, 1), ...at(0.12, 1), 3.81, 4.17, t);
+    face(...at(0.12, -1), ...at(1.32, -1), 3.81, 4.17, t);
+  }
   for (const [x, z, n1, a1, n2, a2] of corners) {
     const px = x / 100, pz = z / 100;
     solid.mat(0.5, 0.4).box(px, pz, 0, 0, KERB, 0, 0.07, 2.9, 0.07, 0x2b2b2b);
@@ -315,9 +326,17 @@ function signs(d: TileData, solid: MeshBuilder): THREE.Mesh | null {
     });
   }
   // Numbers of the lines, along the edge of the shelter
-  for (const [x, z, deg, , lines] of stops) {
+  for (const [x, z, deg, kind, lines] of stops) {
     const t = cell(`Colectivo ${(lines as string).split(' ').join(' · ')}`, '#1d5fa8', '#ffffff');
-    const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), px = x / 100 - s * 0.24, pz = z / 100 + c * 0.24;
+    const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    if (kind === 'stop') {
+      for (const q of [-1, 1]) {
+        const mx = x / 100 + c * 0.33 - s * 0.03 * q, mz = z / 100 + s * 0.33 + c * 0.03 * q;
+        face(mx + c * 0.29 * q, mz + s * 0.29 * q, mx - c * 0.29 * q, mz - s * 0.29 * q, 2.56, 2.74, t);
+      }
+      continue;
+    }
+    const px = x / 100 - s * 0.24, pz = z / 100 + c * 0.24;
     solid.mat(0.5).box(x / 100, z / 100, a, 0, 2.6, 0.2, 3, 0.4, 0.06, 0x1a2b3c);
     face(px + c * 1.45, pz + s * 1.45, px - c * 1.45, pz - s * 1.45, 2.61, 2.985, t);
     face(px - c * 1.45 + s * 0.09, pz - s * 1.45 - c * 0.09, px + c * 1.45 + s * 0.09, pz + s * 1.45 - c * 0.09, 2.61, 2.985, t);
@@ -398,9 +417,16 @@ export function buildTile(
       for (let t = -l / 2 + 0.3; t < l / 2; t += 0.65) solid.box(x, z, a, t, KERB, 0, 0.22, 0.12, 2.6, 0x6b5f52);
     }
   furniture(d, solid, block);
+  const close = new Kit(), distant = new Kit(solid);
+  placeDecor(d, KERB, distant, close, block);
+  dressBuildings([...extra.bars, ...extra.solid], d, KERB, close);
+  treePits(d, ox, oz, KERB, net, close.solid);
+  railings(d, KERB, close.solid, (ax, az, bx, bz) => col.addWall(key, ox + ax, oz + az, ox + bx, oz + bz, 1.6));
+  cycleLanes(roads, size, ox, oz, (r, x, z, margin) => clearOfCrossings(net, r, x, z, margin), paint, solid);
   markings(d, size, ox, oz, net, roads, paint);
   const lamps = lampsOf(net, roads, ox, oz, size, (r, x, z) => clearOfCrossings(net, r, x, z, r.width < 10.5 ? 2 : 1)
-    && (r.width < 10.5 || (d.t ?? []).every((t) => Math.hypot(t[0] / 100 + ox - x, t[1] / 100 + oz - z) > 1.2)));
+    && (r.width < 10.5 || (d.t ?? []).every((t) => Math.hypot(t[0] / 100 + ox - x, t[1] / 100 + oz - z) > 1.2)
+      && (d.d ?? []).every((t) => OVERHEAD.has(t[3]) || Math.hypot(t[0] / 100 + ox - x, t[1] / 100 + oz - z) > 1.3)));
   streetLights(lamps, ox, oz, solid, block);
 
   const g = new THREE.Group();
@@ -420,10 +446,17 @@ export function buildTile(
   add(cover, materials.cover, false);
   add(grass, materials.grass, false);
   add(paint, materials.paint, false);
+  add(distant.art, materials.art, false);
   if (sign) g.add(sign);
 
   parts ??= { bars: balcony(true), solid: balcony(false), cooler: cooler() };
   const near: THREE.Object3D[] = [];
+  for (const [b, mat] of [[close.solid, materials.solid], [close.art, materials.art]] as const) {
+    if (b.empty) continue;
+    const mesh = new THREE.Mesh(b.build(), mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    near.push(mesh);
+  }
   for (const k of ['bars', 'solid', 'cooler'] as const) {
     const o = pieces(parts[k], extra[k]);
     if (o) near.push(o);
@@ -432,7 +465,7 @@ export function buildTile(
   if (blades) near.push(blades);
   const trees = buildTrees(d, KERB, block);
   near.push(...trees.near);
-  g.add(...near, ...trees.far);
+  for (const o of [...near, ...trees.far]) g.add(o);
   g.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
   return { group: g, near, far: trees.far, lamps, shops: (d.s ?? []).map((s) => {
     const a = (s[2] * Math.PI) / 180;

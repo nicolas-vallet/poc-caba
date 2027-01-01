@@ -50,6 +50,22 @@ export class CityMap {
     for (const r of city.index.hood) { path(r, true); c.stroke(); }
   }
 
+  /** White H on blue, and a green ring where ambulances wait. */
+  private hospital(c: CanvasRenderingContext2D, x: number, y: number, s: number, ward: boolean): void {
+    c.beginPath();
+    c.rect(x - s, y - s, 2 * s, 2 * s);
+    c.fillStyle = '#1457a8';
+    c.strokeStyle = ward ? '#3ddc84' : '#ffffff';
+    c.lineWidth = s * 0.3;
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#ffffff';
+    c.font = `800 ${s * 1.7}px system-ui, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('H', x, y + s * 0.1);
+  }
+
   private arrow(c: CanvasRenderingContext2D, x: number, y: number, a: number, s: number): void {
     c.save();
     c.translate(x, y);
@@ -96,6 +112,12 @@ export class CityMap {
     c.scale(k / SCALE, k / SCALE);
     c.drawImage(this.plan, -(x - this.x0) * SCALE, -(z - this.z0) * SCALE);
     c.setTransform(1, 0, 0, 1, 0, 0);
+    const q = -yaw - Math.PI / 2;
+    for (const h of this.city.index.hospitals)
+      for (const [hx, hz] of h.gate ? [[h.x, h.z], h.gate] : [[h.x, h.z]]) {
+        const dx = (hx - x) * k, dz = (hz - z) * k;
+        if (Math.hypot(dx, dz) < n / 2 + 12) this.hospital(c, n / 2 + dx * Math.cos(q) - dz * Math.sin(q), n / 2 + dx * Math.sin(q) + dz * Math.cos(q), n * 0.03, h.gate?.[0] === hx);
+      }
     if (over) {
       const q = Math.cos(-yaw - Math.PI / 2) * k, s = Math.sin(-yaw - Math.PI / 2) * k;
       const at = (px: number, pz: number): [number, number] => [n / 2 + (px - x) * q - (pz - z) * s, n / 2 + (px - x) * s + (pz - z) * q];
@@ -150,6 +172,15 @@ export class CityMap {
       c.strokeText(name.replace('Avenida', 'Av.'), 0, 0);
       c.fillText(name.replace('Avenida', 'Av.'), 0, 0);
       c.restore();
+    }
+    for (const h of this.city.index.hospitals) {
+      this.hospital(c, px(h.x), pz(h.z), 8 * dpr, !!h.ward);
+      c.font = `600 ${10.5 * dpr}px system-ui, sans-serif`;
+      c.lineWidth = 3.5 * dpr;
+      c.strokeStyle = 'rgba(18,22,28,.9)';
+      c.fillStyle = '#a9d2ff';
+      c.strokeText(h.short, px(h.x), pz(h.z) + 17 * dpr);
+      c.fillText(h.short, px(h.x), pz(h.z) + 17 * dpr);
     }
     if (over) this.marks(c, over, (a, b) => [px(a), pz(b)], dpr);
     this.arrow(c, px(x), pz(z), heading, 10 * dpr);

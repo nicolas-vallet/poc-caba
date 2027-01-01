@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { EMIT, materials, signMaterial } from '../world/materials';
+import { EMIT, materials, night, signMaterial } from '../world/materials';
 import { crumple, type Dent } from './damage';
 import { livery } from './liveries';
 import { BLACK, box, CHROME, CLOTH, coarse, corner, disc, finish, GLASS, LACQUER, LAMP, type Line, loft, panel, PLASTIC, ring, round, RUBBER, seam, type Shell, SHINY, sides, skin, STEEL, strip, type Surf, TAIL, taxi as taxiSign, tube, TYRE } from './shapes';
@@ -15,6 +15,7 @@ const PAINT: Record<VehicleKind, number[]> = {
   moto: [0x8f1012, 0x0d0d0f, 0x123a70],
   camion: [0xd9d9d4, 0x1c466e, 0x8e241c],
   colectivo: [0],
+  ambulancia: [0, 1],
 };
 
 /** The cars of the city, as body shapes; the commonest come more often. */
@@ -296,10 +297,134 @@ function truck(paint: number, spec: VehicleSpec, lit: boolean): Parts {
   return { solid: p, glass };
 }
 
+const WHITE = 0xeceeeb;
+/** Bands of the two liveries: public service, private. Approximate, see the README. */
+const BANDS = [[0x1d8a4a, 0xd8d21c], [0xb3161b, 0xd8d21c]];
+
+/** High-roofed van fitted out as an ambulance, of the size of the Sprinter the City runs. */
+function ambulance(paint: number, spec: VehicleSpec, lit: boolean): Parts {
+  const { length: L, width: W, height: H, wheelbase: B } = spec, f = L / 2, w = W / 2, { HEAD, REAR } = lights(lit), p: THREE.BufferGeometry[] = [], [band, trim] = BANDS[paint % 2];
+  const r = 0.36, top: Line = [[-f, H - 0.16], [-f + 0.16, H - 0.06], [f - 2.3, H - 0.04], [f - 1.86, H - 0.16], [f - 0.98, 1.36], [f - 0.55, 1.2], [f - 0.14, 1.04], [f, 0.86]];
+  const shell: Shell = {
+    top, bottom: [[-f, 0.4], [f - 0.4, 0.3], [f, 0.36]], half: [[-f, w - 0.05], [-f + 0.2, w - 0.01], [f - 1, w - 0.01], [f - 0.35, w - 0.05], [f, w - 0.16]],
+    power: 7, low: 12, taper: 0.05, bevel: 0.07, arches: [[-B / 2, r, r + 0.06], [B / 2, r, r + 0.06]], cuts: [52, 44],
+  };
+  p.push(loft(shell, WHITE, LACQUER), box(0, 0.5, 0, L - 0.9, 0.44, W - 0.6, 0x08090a, TYRE));
+  // Windscreen laid on the slope, between its posts
+  const x0 = f - 1.8, y0 = H - 0.25, x1 = f - 1.0, y1 = 1.39, slope = Math.atan2(y1 - y0, x1 - x0), len = Math.hypot(x1 - x0, y1 - y0);
+  p.push(box(0, 0, 0, len, 0.03, W - 0.36, GLASS, SHINY).rotateZ(slope).translate((x0 + x1) / 2 + 0.035, (y0 + y1) / 2 + 0.025, 0));
+  for (const z of [-0.7, 0.05]) p.push(tube([x1 + 0.03, y1 + 0.05, z], [x1 - 0.22, y1 + 0.53, z + 0.5], 0.01, BLACK));
+  for (const z of [-1, 1]) {
+    // Cab window, its frame, the door and the sliding door
+    p.push(strip(shell, z, 1.34, 1.98, (y) => [f - 2.02, f - 1.13 - (y - 1.34) * 0.5], 0.007, GLASS, SHINY));
+    p.push(strip(shell, z, 0.46, 0.66, () => [-f + 0.12, f - 0.3], 0.006, 0x2a2d30, PLASTIC));
+    p.push(strip(shell, z, 0.98, 1.2, () => [-f + 0.1, f - 0.62], 0.006, band, LACQUER), strip(shell, z, 0.9, 0.96, () => [-f + 0.1, f - 0.5], 0.006, trim, [0.3, 0.1, 0]));
+    p.push(strip(shell, z, 2.36, 2.44, () => [-f + 0.2, f - 2.1], 0.006, band, LACQUER));
+    // Frosted window of the patient's compartment
+    p.push(strip(shell, z, 1.58, 2.02, () => [-0.55, 0.55], 0.007, 0xaebcc0, [0.25, 0, lit ? EMIT.sign : 0]));
+    for (const q of [[[f - 1.06, 1.32], [f - 1.12, 0.66]], [[f - 2.1, 2.2], [f - 2.1, 0.5]], [[-0.72, 2.2], [-0.72, 0.5]]] as [number, number][][]) p.push(...seam(shell, q));
+    p.push(box(f - 1.95, 1.27, z * (w + 0.005), 0.16, 0.035, 0.03, BLACK), box(-0.55, 1.27, z * (w + 0.005), 0.16, 0.035, 0.03, BLACK));
+    for (const x of [-B / 2, B / 2]) p.push(ring(x, r, z * (skin(shell, x, r + 0.3) - 0.012), r + 0.056, 0.014, BLACK, PLASTIC, Math.PI));
+    // Mirrors, headlights, tail lights up the corners
+    p.push(tube([f - 1.2, 1.5, z * (w - 0.05)], [f - 1.12, 1.52, z * (w + 0.14)], 0.02, BLACK), round(f - 1.12, 1.6, z * (w + 0.16), 0.1, 0.34, 0.2, 0.04, BLACK));
+    p.push(round(f - 0.1, 0.84, z * (w - 0.25), 0.16, 0.2, 0.3, 0.05, 0x17191b, SHINY), round(f - 0.05, 0.85, z * (w - 0.26), 0.12, 0.13, 0.22, 0.04, LAMP, HEAD));
+    p.push(round(-f + 0.01, 1.2, z * (w - 0.09), 0.05, 0.5, 0.1, 0.02, TAIL, REAR), round(-f + 0.01, 1.52, z * (w - 0.09), 0.05, 0.12, 0.1, 0.02, 0xb9641a, [0.25, 0, 0]));
+    p.push(box(-f - 0.008, 1.96, z * 0.42, 0.02, 0.5, 0.62, GLASS, SHINY), box(-f - 0.008, 1.06, z * 0.4, 0.016, 0.2, 0.74, band, LACQUER));
+  }
+  p.push(box(-f - 0.01, 1.3, 0, 0.014, 1.9, 0.014, 0x0b0c0d, TYRE), box(-f - 0.02, 1.25, 0.1, 0.03, 0.16, 0.05, BLACK));
+  // Grille, bumpers, plates, step
+  p.push(round(f - 0.03, 0.82, 0, 0.1, 0.2, 0.9, 0.03, 0x0b0c0d), round(f - 0.02, 0.48, 0, 0.16, 0.28, W - 0.34, 0.07, 0x2a2d30), box(f + 0.065, 0.5, 0, 0.012, 0.125, 0.4, 0xf1f2f2), round(-f - 0.03, 0.46, 0, 0.18, 0.12, W - 0.2, 0.03, 0x2a2d30), box(-f - 0.012, 0.68, 0.4, 0.012, 0.125, 0.4, 0xf1f2f2));
+  for (let i = 0; i < 3; i++) p.push(box(f + 0.022, 0.76 + i * 0.06, 0, 0.012, 0.014, 0.8, CHROME, STEEL));
+  p.push(finish(new THREE.CylinderGeometry(0.08, 0.08, 0.02, sides(18)).rotateZ(Math.PI / 2).translate(f + 0.03, 0.83, 0), CHROME, STEEL));
+  // Roof: fan, and the housings of the beacons, whose light is a mesh of its own
+  p.push(round(-0.6, H, 0, 0.7, 0.14, 0.8, 0.05, 0xd5d8d6));
+  for (const [x, l] of [[f - 2.35, 1.5], [-f + 0.3, 1.5]]) p.push(round(x, H - 0.02, 0, 0.34, 0.06, l, 0.02, BLACK), round(x, H + 0.05, 0, 0.26, 0.1, l - 0.06, 0.03, 0x0c5a30, SHINY));
+  if (lit) p.push(...sitter(f - 1.85, 1.0, -0.46, band, HAIR[0], 0xc08a68, true));
+  return { solid: p, glass: [] };
+}
+
+/** Words on an ambulance; the one on the bonnet reads right in a mirror. */
+const plates: (THREE.Mesh | undefined)[] = [];
+function words(paint: number): THREE.Mesh {
+  if (!plates[paint]) {
+    const el = document.createElement('canvas'), c = el.getContext('2d')!, hex = `#${BANDS[paint][0].toString(16).padStart(6, '0')}`;
+    el.width = 1024;
+    el.height = 256;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = hex;
+    c.font = '900 104px Arial, sans-serif';
+    c.fillText('AMBULANCIA', 512, 70, 1000);
+    c.font = '800 92px Arial, sans-serif';
+    c.fillText(paint ? 'EMERGENCIAS' : 'SAME 107', 512, 196, 1000);
+    const tex = new THREE.CanvasTexture(el);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const f = SPECS.ambulancia.length / 2, w = SPECS.ambulancia.width / 2, parts: THREE.BufferGeometry[] = [];
+    const put = (x: number, y: number, z: number, wide: number, tall: number, row: number, turn: number, tilt = 0, flip = false) => {
+      const g = new THREE.PlaneGeometry(wide, tall), uv = g.attributes.uv;
+      for (let i = 0; i < 4; i++) uv.setXY(i, flip ? 1 - uv.getX(i) : uv.getX(i), uv.getY(i) / 2 + (row ? 0 : 0.5));
+      parts.push(g.rotateX(tilt).rotateY(turn).translate(x, y, z).toNonIndexed());
+    };
+    put(f - 0.5, 1.212, 0, 1.3, 0.2, 0, Math.PI / 2, -1.24, true);
+    put(-f - 0.022, 2.38, 0, 1.3, 0.17, 0, -Math.PI / 2);
+    for (const [z, turn] of [[w + 0.006, 0], [-w - 0.006, Math.PI]]) { put(-1.75, 1.78, z, 1.75, 0.24, 0, turn, turn ? 0.03 : -0.03); put(-1.75, 1.46, z, 1.3, 0.2, 1, turn); }
+    // Letters alone, stuck on the paint
+    const letters = signMaterial(tex);
+    letters.alphaTest = 0.4;
+    plates[paint] = new THREE.Mesh(mergeGeometries(parts), letters);
+  }
+  const m = plates[paint]!.clone();
+  m.name = 'boards';
+  return m;
+}
+
+/** Green flashing lights, as the traffic law asks of ambulances (Ley 24.449, art. 32). */
+let lamps: { left: THREE.BufferGeometry; right: THREE.BufferGeometry; pool: THREE.BufferGeometry; on: THREE.Material; glow: THREE.MeshBasicMaterial } | null = null;
+function beacons(): THREE.Group {
+  if (!lamps) {
+    const f = SPECS.ambulancia.length / 2, H = SPECS.ambulancia.height, bar = (z: number) => mergeGeometries([f - 2.35, -f + 0.3].map((x) => new THREE.BoxGeometry(0.28, 0.12, 0.62).translate(x, H + 0.05, z * 0.38)));
+    const el = document.createElement('canvas'), c = el.getContext('2d')!, g = (el.width = el.height = 64, c.createRadialGradient(32, 32, 2, 32, 32, 32));
+    g.addColorStop(0, '#3fbf74'); g.addColorStop(0.4, '#0f4a28'); g.addColorStop(1, '#000000');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 64, 64);
+    lamps = {
+      left: bar(-1), right: bar(1), pool: new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(0, 0.08, 0),
+      on: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 5, 1.3) }),
+      glow: new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(el), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }),
+    };
+  }
+  const o = new THREE.Group(), { left, right, pool, on, glow } = lamps;
+  o.name = 'beacons';
+  o.visible = false;
+  o.add(new THREE.Mesh(left, on), new THREE.Mesh(right, on), new THREE.Mesh(pool, glow));
+  return o;
+}
+
+/** Call each frame for an ambulance. */
+export function flash(o: THREE.Object3D, on: boolean): void {
+  const b = o.getObjectByName('beacons');
+  if (!b) return;
+  b.visible = on;
+  if (!on) return;
+  // Two short flashes on one side, then on the other
+  const t = (performance.now() / 1000 + (o.id % 7) * 0.1) % 0.9, side = t < 0.45 ? 0 : 1, lit = (t % 0.45) % 0.15 < 0.09 && t % 0.45 < 0.3;
+  b.children[0].visible = lit && !side;
+  b.children[1].visible = lit && !!side;
+  b.children[2].visible = lit;
+  lamps!.glow.opacity = 0.1 + 0.75 * night.value;
+}
+
+/** What is not part of the painted body: lettering and beacons. */
+function fittings(kind: VehicleKind, paint: number, line: string | null): THREE.Object3D[] {
+  return line ? [lettering(line)] : kind === 'ambulancia' ? [words(paint), beacons()] : [];
+}
+
 /** `lit` turns the lights on: parked vehicles keep theirs off. */
 function body(kind: VehicleKind, paint: number, lit: boolean, line: string | null, spec: VehicleSpec): Parts {
   if (kind === 'auto' || kind === 'taxi') return car(styleOf(kind, paint), PAINT[kind][Math.floor(paint / (kind === 'auto' ? STYLES.length : 1)) % PAINT[kind].length], spec, lit, kind === 'taxi');
   if (kind === 'colectivo') return bus(line, spec, lit);
+  if (kind === 'ambulancia') return ambulance(paint, spec, lit);
   const colour = PAINT[kind][paint % PAINT[kind].length];
   if (kind === 'camion') return truck(colour, spec, lit);
   const p: THREE.BufferGeometry[] = [], { HEAD, REAR } = lights(lit);
@@ -358,7 +483,7 @@ export function parkedMesh(kind: VehicleKind, paint: number, lit = false, line: 
     g.name = 'glass';
     m.add(g);
   }
-  if (line) m.add(lettering(line));
+  for (const o of fittings(kind, paint, line)) m.add(o);
   return m;
 }
 
@@ -443,7 +568,7 @@ export class Rig {
     m.castShadow = m.receiveShadow = true;
     this.tilt.add(m);
     if (b.glass.length) this.tilt.add(new THREE.Mesh(mergeGeometries(b.glass.map(flat)), materials.glass));
-    if (line) this.tilt.add(lettering(line));
+    for (const o of fittings(kind, paint, line)) this.tilt.add(o);
     this.group.add(this.tilt);
     for (const w of wheels(kind, this.spec)) {
       const spin = new THREE.Mesh(wheelGeometry(w), materials.vehicle), steer = new THREE.Group();

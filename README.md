@@ -20,18 +20,25 @@ npm run build    # site statique dans dist/
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
+| H | au volant d'une ambulance : gyrophare |
 | L | au volant d'un taxi : libre ou hors service |
 | T | avancer l'heure de 2 h |
 | C | changer le temps qu'il fait |
 | G | qualité d'image : basse, moyenne, haute |
 
-Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés ou en circulation se conduisent aussi.
+Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo, ambulance. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés ou en circulation se conduisent aussi.
 
 Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
 
 Attendre à un arrêt fait venir un colectivo d'une des lignes qui le desservent. On y voyage assis, côté fenêtre ; la souris tourne la tête.
 
 Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuages, pluie, orage, puis pampero (vent froid du sud-ouest après l'orage) ou sudestada (vent du sud-est et longue pluie). La pluie mouille les rues, forme des flaques et réduit l'adhérence ; le vent penche les arbres et déporte surtout les deux-roues. Les éclairs sont supprimés si le système demande de réduire les animations.
+
+## Hôpitaux et ambulances
+
+Dix hôpitaux et cliniques sont sur le plan et la mini-carte (un H ; bord vert pour ceux qui ont une guardia) : Hospital Italiano, Sanatorio Güemes, Sanatorio Franchin, Hospital Naval, Hospital de Odontología Dueñas, Policlínico UOM, Clínica de la Ciudad, Sanatorio Dupuytren, Clínica San Jerónimo, Hospital de Asma y Alergia. Ramos Mejía et Durand, juste au-delà de la zone jouable, attendent un agrandissement. Après un accident mortel, on se réveille devant la guardia la plus proche.
+
+Les ambulances attendent devant l'Italiano et le Güemes, partent sur un appel, s'y arrêtent, puis reviennent. Trois circulent autour d'une guardia, une seule ailleurs. Gyrophare allumé, elles vont plus vite, passent les feux rouges quand le carrefour est libre, et les autres leur cèdent le passage. Elles se conduisent. Pour un futur mode secours, `src/vehicles/ambulances.ts` offre `send` (envoyer à un endroit), `bring` (ramener à un hôpital) et `closest` (hôpital le plus proche).
 
 ## Chauffeur de taxi
 
@@ -53,7 +60,14 @@ La qualité d'image commence à « haute » et baisse d'elle-même si la machine
 | Élément | Origine |
 | --- | --- |
 | Tracé, nom, classe et sens des rues, voies ferrées, parcs | OpenStreetMap, via Overture Maps |
-| Passages piétons, feux, stations Ecobici, bouches de subte | OpenStreetMap (position ramenée au trottoir le plus proche) |
+| Bouches et ascenseurs de subte, vados, paradas de taxi, points et conteneurs verts, panneaux d'affichage, statues et fontaines | Jeux de données de la Ville ; position ramenée au trottoir ou à la pelouse la plus proche. Les codes CPM et PPL du mobilier urbain sont **lus** comme panneau d'affichage et écran lumineux. L'allure des œuvres d'art est **inventée** |
+| Pistes cyclables protégées | Réseau de la Ville, 14,6 km ; placées à gauche du sens de circulation (**supposé**). Celles des avenues ne sont pas dessinées |
+| Grilles des places, terrains de jeu et de sport | OpenStreetMap pour l'emplacement ; jeux, bancs et lignes **inventés** |
+| Hôpitaux : nom, adresse, bâtiment | OpenStreetMap, Overture et la Ville. Guardia attestée pour l'Italiano (Gascón 450) et le Güemes (Acuña de Figueroa 1240), **supposée** pour le Franchin et le Naval. Le Güemes prend les 21 étages relevés à ses portes, sur toute son emprise (**approximatif**) ; son héliport est réel |
+| Portes, enseignes des hôpitaux, places d'ambulances | **Inventées**, près de l'adresse réelle |
+| Ambulances | Gabarit d'une Mercedes-Benz Sprinter, modèle que la Ville emploie ; gyrophares verts, comme le veut la loi 24.449 (art. 32). Livrées et trajets **inventés** |
+| Terrasses, potelets, arceaux, poteaux et câbles, poubelles, fresques, affiches, pots de fleurs, linge | **Inventés** (6e valeur à 1 dans la liste `d` des tuiles) |
+| Passages piétons, feux, stations Ecobici | OpenStreetMap (position ramenée au trottoir le plus proche) |
 | Lignes de colectivos : numéros, tracés, ordre et place des arrêts | Horaires officiels (GTFS, Ville de Buenos Aires), **état de 2019** : 45 lignes, 85 tracés, 294 arrêts. Deux tracés (ligne 2 vers Lomas del Mirador, ligne 15 vers Valentín Alsina) sont écartés, car des sens de rue ont changé |
 | Couleurs des lignes | Deux couleurs par ligne, d'après leur fiche sur Wikipédia en espagnol ; **inventées** pour les lignes 96, 106, 112, 151 et 181, sans fiche exploitable. Le 165 reprend celles du 164. La disposition des bandes est **générique** |
 | Bas de caisse bleu des lignes internes à la Ville | Règle réelle de 2025 (résolution 4/SECT/25) ; teinte approchée |
@@ -80,6 +94,8 @@ tools/fetch_overture.py   télécharge les données brutes d'une zone
 tools/fetch_city.py       télécharge les données ouvertes de la Ville
 tools/extract_buses.py    tire des horaires officiels les lignes qui traversent la zone
 tools/build_map.py        en fait des tuiles de 250 m dans public/map/
+tools/decor.py            place le décor des rues et des places
+tools/hospitals.py        hôpitaux : bâtiments, portes, places d'ambulances
 tools/areas.json          zones : nom, emprise, point de départ
 src/map/                  format des tuiles, projection, réseau de rues
 src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, météo, image finale

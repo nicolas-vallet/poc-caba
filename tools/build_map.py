@@ -27,6 +27,9 @@ from shapely.geometry import LineString, Point, box, shape
 from shapely.geometry.polygon import orient
 from shapely.ops import substring, unary_union
 
+from decor import Decor
+from hospitals import Hospitals
+
 AREAS = json.loads((Path(__file__).parent / "areas.json").read_text())
 TILE = 250
 MARGIN = 220          # streets kept around the neighbourhood boundary
@@ -117,7 +120,8 @@ class Builder:
         x0, z0, x1, z1 = self.area.bounds
         self.lon = [self.lon0 + x / k / math.cos(math.radians(self.lat0)) for x in (x0, x1)]
         self.lat = [self.lat0 - z / k for z in (z1, z0)]
-        self.tiles = defaultdict(lambda: {"b": [], "r": [], "g": [], "t": [], "x": [], "s": [], "f": [], "m": [], "c": []})
+        self.tiles = defaultdict(lambda: {"b": [], "r": [], "g": [], "t": [], "x": [], "s": [], "f": [], "m": [], "c": [],
+                                          "d": [], "v": []})
 
     def load(self, kind):
         data = json.loads((self.raw / f"{kind}.geojson").read_text())
@@ -217,37 +221,45 @@ class Builder:
                 widths[names[tree.nearest(q)]].append(w)
         self.pavement = {n: float(np.median(w)) for n, w in widths.items() if len(w) > 4}
 
+    def door(self, street, number, block=None):
+        """Where a door number is, on the property line."""
+        spot = None
+        for g, p in self.named.get(street_key(street), ()):
+            lo = min(v for v in (p["alt_izqini"], p["alt_derini"]) if v is not None)
+            hi = max(p["alt_izqfin"] or 0, p["alt_derfin"] or 0)
+            if lo - 2 <= number <= hi + 2 and hi > lo:
+                on = g.interpolate(min(1, max(0, (number - lo) / (hi - lo))), normalized=True)
+                if block is None:
+                    return on
+                d = block.exterior if block.geom_type == "Polygon" else block.boundary
+                q = d.interpolate(d.project(on))
+                if q.distance(on) < 30 and (spot is None or q.distance(on) < spot[1]):
+                    spot = q, q.distance(on)
+        return spot and spot[0]
+
     def addresses(self):
         """Storeys and use of every parcel, at its door on the property line."""
-        streets = defaultdict(list)
+        streets = self.named = defaultdict(list)
         for f in json.loads((self.city / "streets.geojson").read_text())["features"]:
             g, p = self.project(shape(f["geometry"])), f["properties"]
             if g.geom_type == "LineString" and g.intersects(self.area):
                 for n in {street_key(p[k]) for k in ("nom_mapa", "nomoficial", "nomanter") if p[k]}:
                     streets[n].append((g, p))
-        parcels, total, found = {}, 0, 0
+        parcels, total, found, self.lot = {}, 0, 0, {}
         for u in self.read("uses.csv"):
             block = self.block_id.get(u["SMP"][:u["SMP"].rfind("-")].upper())
             if block is None or not block.intersects(self.area) or not u["PUERTA"].isdigit():
                 continue
             total += 1
-            door, spot = int(u["PUERTA"]), None
-            for g, p in streets.get(street_key(u["CALLE"]), ()):
-                lo = min(v for v in (p["alt_izqini"], p["alt_derini"]) if v is not None)
-                hi = max(p["alt_izqfin"] or 0, p["alt_derfin"] or 0)
-                if lo - 2 <= door <= hi + 2 and hi > lo:
-                    on = g.interpolate(min(1, max(0, (door - lo) / (hi - lo))), normalized=True)
-                    d = block.exterior if block.geom_type == "Polygon" else block.boundary
-                    q = d.interpolate(d.project(on))
-                    if q.distance(on) < 30 and (spot is None or q.distance(on) < spot[1]):
-                        spot = q, q.distance(on)
+            spot = self.door(u["CALLE"], int(u["PUERTA"]), block)
             if not spot:
                 continue
             found += 1
             m = re.search(r"\d+", u["PISOS"] or "")
-            o = parcels.setdefault(u["SMP"].upper(), {"at": spot[0], "floors": 0, "use": set(), "block": block})
+            o = parcels.setdefault(u["SMP"].upper(), {"at": spot, "floors": 0, "use": set(), "block": block})
             o["floors"] = max(o["floors"], int(m.group()) if m else 0)
             o["use"].add(u["TIPO1"])
+            self.lot[(street_key(u["CALLE"]), int(u["PUERTA"]))] = u["SMP"].upper()
         self.parcels = {k: o for k, o in sorted(parcels.items()) if self.area.contains(o["at"])}
         print(f"addresses placed: {found}/{total}, parcels: {len(self.parcels)}")
 
@@ -520,6 +532,8 @@ class Builder:
                 o["est"] = 1
             if p.get("syn"):
                 o["syn"] = 1
+            if i in self.care.owned:
+                o["k"] = 1
             name = (p.get("names") or {}).get("primary")
             if name:
                 o["name"] = name
@@ -616,8 +630,7 @@ class Builder:
             return None
 
         kinds = {"traffic_signals": "light", "bench": "bench",
-                 "waste_basket": "bin", "bicycle_rental": "ecobici", "subway_station": "subte",
-                 "street_lamp": "lamp"}
+                 "waste_basket": "bin", "bicycle_rental": "ecobici", "street_lamp": "lamp"}
         seen = defaultdict(list)
         for g, p in self.local("infrastructure"):
             if g.geom_type != "Point":
@@ -644,7 +657,7 @@ class Builder:
             q, ang = at
             item = self.rel(q.x, q.y) + [round(math.degrees(ang)) % 360, kind]
             name = (p.get("names") or {}).get("primary")
-            if name and kind in ("subte", "ecobici"):
+            if name and kind == "ecobici":
                 item.append(name)
             self.tile(q.x, q.y)["f"].append(item)
 
@@ -813,7 +826,7 @@ class Builder:
     def signs(self):
         """Real shop names, on the street wall nearest to where the shop is mapped."""
         tree = STRtree([w for _, w in self.walls])
-        used, n, names = defaultdict(list), 0, set()
+        used, n, names, self.shopfronts = defaultdict(list), 0, set(), []
         shops = [(g, p) for g, p in self.local("place")
                  if p.get("basic_category") in SHOPS and p.get("confidence", 0) >= .6
                  and p.get("operating_status", "open") == "open"]
@@ -824,6 +837,8 @@ class Builder:
             best = None
             for k in tree.query(g, "dwithin", distance=14):
                 i, w = self.walls[k]
+                if i in self.care.owned:
+                    continue
                 width = min(5.0, w.length - .6)
                 at = min(max(w.project(g), width / 2 + .2), w.length - width / 2 - .2)
                 if all(abs(at - a) > (width + o) / 2 + .2 for a, o in used[k]):
@@ -842,6 +857,7 @@ class Builder:
             ang = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
             self.tile(q.x, q.y)["s"].append(
                 self.rel(q.x, q.y) + [round(ang) % 360, round(width * 100), name])
+            self.shopfronts.append((q, math.radians(ang), width, p["basic_category"], name))
             n += 1
         self.stats["signs"] = n
 
@@ -854,14 +870,18 @@ class Builder:
         self.trim()
         self.addresses()
         self.facades()
+        self.care = Hospitals(self)
+        self.care.storeys(street_key)
         self.match()
         self.infill()
         self.trim()
         self.facades()
+        self.care.find()
         self.emit_buildings()
         self.ground()
         self.furniture()
         self.signs()
+        Decor(self, rnd).run()
         if out.exists():
             shutil.rmtree(out)
         (out / "tiles").mkdir(parents=True)
@@ -873,7 +893,8 @@ class Builder:
             names.append([i, j])
             (out / "tiles" / f"{i}_{j}.json").write_text(s)
         flat = lambda ln: [round(v, 1) for c in ln.coords for v in c]
-        net = [[r["cls"], r["name"], r["w"], r["ow"], flat(r["line"])] for r in self.net]
+        net = [[r["cls"], r["name"], r["w"], r["ow"], flat(r["line"])] + [1] * bool(r.get("bike"))
+               for r in self.net]
         (out / "roads.json").write_text(dump(net))
         self.stats |= {"roads": len(net), "road_km": round(sum(r["line"].length for r in self.net) / 1000, 1),
                        "widths_measured": sum(r["measured"] for r in self.net)}
@@ -884,7 +905,7 @@ class Builder:
             "origin": [self.lon0, self.lat0], "tiles": names, "stats": self.stats,
             "hood": [flat(p.exterior) for p in polys(self.hood.simplify(1))],
             "limit": [flat(p.exterior) for p in polys(self.hood.buffer(MARGIN - 40).simplify(5))],
-            "parks": parks}))
+            "parks": parks, "hospitals": self.hospitals}))
         print(json.dumps(self.stats, indent=1), f"{len(names)} tiles, {size / 1e6:.1f} MB")
 
     def spawn(self):

@@ -374,6 +374,13 @@ export const materials = {
       pGlow = uEmit[int(vSurf.z + 0.5)];
     }`,
   }),
+  /** Posters, murals and flags, on the picture of art.ts. aSurf: roughness, flapping, light at night. */
+  art: patch(std({ vertexColors: true }), {
+    key: 'art', wet: 0.5, vertexHead: SURF_VERTEX.vertexHead, head: 'varying vec3 vSurf;',
+    vertex: `vSurf = aSurf;
+      transformed += normal * aSurf.y * (0.06 + uWind.z * 0.02) * sin(uWind.w * 5.0 - abs(aSurf.y) * 5.0 + modelMatrix[3].x);`,
+    body: 'pRough = vSurf.x; pGlow = diffuseColor.rgb * uNight * vSurf.z;',
+  }),
   /** Same, without weathering and with two visible faces. */
   vehicle: patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide, clearcoat: 1, clearcoatRoughness: 0.05 }), {
     key: 'vehicle', ...SURF_VERTEX, head: 'varying vec3 vSurf;',

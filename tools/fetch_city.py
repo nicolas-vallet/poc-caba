@@ -22,6 +22,15 @@ FILES = {
     "street_trees.csv": "arbolado-publico-lineal/arbolado-publico-lineal-2017-2018.csv",
     # Bus timetable of the metropolitan area (GTFS, 200 MB): see extract_buses.py
     "gtfs.zip": "transporte-y-obras-publicas/colectivos-gtfs/colectivos-gtfs.zip",
+    # Street scenery: see decor.py
+    "ramps.csv": "vados/vados.csv",
+    "recycling.csv": "campanas-verdes/campanas-verdes.csv",
+    "furniture.csv": "mobiliario-urbano/mobiliario-urbano.csv",
+    "taxi_ranks.csv": "paradas-de-taxis/paradas-de-taxis.csv",
+    "green_points.csv": "puntos-verdes/puntos-verdes.csv",
+    "subte.csv": "bocas-de-subte/bocas-de-subte.csv",
+    "monuments.csv": "monumentos/monumentos.csv",
+    "cycle_lanes.geojson": "transporte-y-obras-publicas/ciclovias/ciclovias_WGS84.geojson",
     "park_trees.csv": "arbolado-en-espacios-verdes/arbolado-en-espacios-verdes.csv",
 }
 

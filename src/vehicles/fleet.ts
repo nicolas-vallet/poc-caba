@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { hash2 } from '../map/geo';
-import { type Road, type RoadNetwork, walkLine } from '../map/roads';
+import { bikeSide, type Road, type RoadNetwork, walkLine } from '../map/roads';
 import type { City } from '../world/city';
 import { clearOfCrossings } from '../world/tileMesh';
-import { type Look, paintCount, parkedMesh, Rig, specOf } from './models';
+import { liveryOf, slots } from './ambulances';
+import { flash, type Look, paintCount, parkedMesh, Rig, specOf } from './models';
 import { Damage, crumple, type Dent } from './damage';
 import { type Air, CALM, collideWalls, type Contact, type Controls, forward, gyration, resolve, type Solid, stepVehicle, touch, touchCircle, type VehicleState } from './physics';
 import { SPECS, type VehicleKind } from './specs';
@@ -27,6 +28,8 @@ export class Vehicle implements VehicleState, Solid {
   readonly im: number;
   readonly ii: number;
   rig: Rig | null = null;
+  /** Emergency lights on. */
+  siren = false;
   /** Set while the computer drives. */
   driver: Driver | null = null;
   readonly damage = new Damage();
@@ -79,7 +82,7 @@ export class Fleet {
   constructor(private city: City) {
     city.onLoad = (key, i, j, roads) => this.park(key, i, j, roads, city.net);
     city.onDrop = (key) => {
-      for (const v of this.byTile.get(key) ?? []) if (!v.rig) this.remove(v);
+      for (const v of this.byTile.get(key) ?? []) if (!v.rig && !v.driver) this.remove(v);
       this.byTile.delete(key);
     };
   }
@@ -95,21 +98,38 @@ export class Fleet {
     this.group.remove(v.mesh);
   }
 
+  /** A vehicle that came here on its own stays parked, as long as the tile does. */
+  settle(v: Vehicle): void {
+    const s = this.city.index.tile, key = `${Math.floor(v.x / s)}_${Math.floor(v.z / s)}`;
+    for (const list of this.byTile.values()) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); }
+    const list = this.byTile.get(key);
+    if (list) list.push(v); else this.remove(v);
+  }
+
   /** Places where nobody parks: bus stops. */
   keepClear: (x: number, z: number) => boolean = () => false;
 
+  /** Is there a container or a post where a vehicle would stand? */
+  private blocked(x: number, z: number, angle: number, half: number): boolean {
+    return [-half, 0, half].some((d) => this.city.collision.push(x + Math.cos(angle) * d, z + Math.sin(angle) * d, 0.8) !== null);
+  }
+
   /** Cars parked at the kerb, always the same ones at the same place. */
   private park(key: string, i: number, j: number, roads: Road[], net: RoadNetwork): void {
-    const s = this.city.index.tile, list: Vehicle[] = [];
+    const s = this.city.index.tile, list: Vehicle[] = [], bays = this.city.index.hospitals.flatMap(slots);
+    for (const h of this.city.index.hospitals)
+      slots(h).slice(0, -1).forEach((p, n) => {
+        if (Math.floor(p.x / s) === i && Math.floor(p.z / s) === j) list.push(this.add(new Vehicle('ambulancia', (n + liveryOf(h)) % 2, p.x, p.z, p.a)));
+      });
     for (const r of roads) {
       if (r.cls !== 'residential' || r.width < 7) continue;
-      for (const side of r.width >= (r.oneway === 0 ? 11 : 9) ? [1, -1] : [1])
+      for (const side of r.bike ? [-bikeSide(r)] : r.width >= (r.oneway === 0 ? 11 : 9) ? [1, -1] : [1])
         walkLine(r.pts, r.length, 12, 6.2, 10, (cx, cz, a) => {
           const o = (r.width / 2 - 1.05) * side;
           const x = cx - Math.sin(a) * o, z = cz + Math.cos(a) * o;
           if (Math.floor(x / s) !== i || Math.floor(z / s) !== j) return;
           const h = hash2(Math.round(x * 10), Math.round(z * 10));
-          if (h > 0.5 || !clearOfCrossings(net, r, x, z, 6) || this.keepClear(x, z)) return;
+          if (h > 0.5 || !clearOfCrossings(net, r, x, z, 6) || this.keepClear(x, z) || bays.some((b) => Math.hypot(b.x - x, b.z - z) < 7.5) || this.blocked(x, z, a, 2.3)) return;
           const k = h * 2;
           const kind: VehicleKind = k < 0.8 ? 'auto' : k < 0.86 ? 'taxi' : k < 0.93 ? 'moto' : 'bici';
           const along = r.oneway === -1 || (r.oneway === 0 && side < 0) ? a + Math.PI : a;
@@ -133,7 +153,7 @@ export class Fleet {
           const same = Math.cos(a - hit.angle) > 0 ? side : -side;
           const o = (road.width / 2 - 1.5) * same;
           const px = cx - Math.sin(a) * o, pz = cz + Math.cos(a) * o, d = Math.hypot(px - x, pz - z);
-          if (d < 110 && clearOfCrossings(this.city.net, road, px, pz, 2))
+          if (d < 110 && clearOfCrossings(this.city.net, road, px, pz, 2) && !this.blocked(px, pz, a, 0))
             spots.push({ x: px, z: pz, a: road.oneway === -1 || (road.oneway === 0 && same < 0) ? a + Math.PI : a, d });
         });
     spots.sort((a, b) => a.d - b.d);
@@ -169,6 +189,7 @@ export class Fleet {
       v.mesh.geometry = v.mesh.userData[close ? 'near' : 'far'];
       if (glass) glass.visible = close && !glass.userData.off;
       v.mesh.castShadow = d < 95;
+      if (v.kind === 'ambulancia') flash(v.rig?.group ?? v.mesh, v.siren && v.damage.health > 0.15);
       if (d < REACH) this.near.push(v);
     }
   }

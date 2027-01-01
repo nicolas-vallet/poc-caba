@@ -13,6 +13,7 @@ import { type BusStop, BusNetwork } from './vehicles/buses';
 import { BUS, destination } from './vehicles/models';
 import { touchCircle } from './vehicles/physics';
 import { StreetGraph } from './vehicles/graph';
+import { Ambulances } from './vehicles/ambulances';
 import { Traffic } from './vehicles/traffic';
 import { City } from './world/city';
 import { Effects } from './world/effects';
@@ -22,8 +23,6 @@ import { Precipitation } from './world/precipitation';
 import { Sky } from './world/sky';
 
 const STEP = 1 / 120;
-/** Hospital Italiano de Buenos Aires; one wakes up in the nearest street. */
-const HOSPITAL: [number, number] = [-207, -209];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 async function start(): Promise<void> {
@@ -44,6 +43,7 @@ async function start(): Promise<void> {
   const graph = new StreetGraph(city.net);
   const network = new BusNetwork(city.buses, graph);
   const traffic = new Traffic(graph, fleet, Math.random, network);
+  const ambulances = new Ambulances(graph, fleet, traffic, city.index.hospitals);
   const effects = new Effects();
   const { weather } = sky, falling = new Precipitation((x, z) => city.height(x, z));
   fleet.air = (speed) => ({ grip: weather.grip(speed), windX: weather.windX, windZ: weather.windZ });
@@ -93,6 +93,7 @@ async function start(): Promise<void> {
     job.drive(v.kind === 'taxi' ? v : null);
     player.figure.group.visible = false;
     if (v.spec.leans) rig.seat(rider.group);
+    if (v.kind === 'ambulancia') say('H : allumer ou éteindre le gyrophare', performance.now(), 5000);
   };
   /** Takes a seat; somebody else drives. */
   const board = (v: Vehicle) => {
@@ -247,13 +248,15 @@ async function start(): Promise<void> {
       }
     }
   };
-  /** Too much for one body: wakes up in front of the Hospital Italiano. */
+  /** Too much for one body: wakes up in front of the nearest hospital with an emergency ward. */
   const revive = (now: number) => {
     if (riding) leave();
     player.health = 1;
     player.down = 0;
-    travel(...HOSPITAL);
-    say('Vous reprenez connaissance devant le Hospital Italiano', now, 6000);
+    const at = riding ?? player, h = ambulances.closest(at.x, at.z);
+    if (!h) return;
+    travel(...(h.gate ?? [h.x, h.z] as [number, number]));
+    say(`Vous reprenez connaissance devant : ${h.name}`, now, 6000);
   };
   /** Bus waiting with its doors open, close enough to step in. */
   const openBus = (): Vehicle | null => traffic.cars.find((v) => v.driver?.bus?.open && v.distance(player.x, player.z) < 3.4
@@ -284,6 +287,7 @@ async function start(): Promise<void> {
         picture.set(QUALITIES[(QUALITIES.indexOf(picture.quality) + 1) % QUALITIES.length]);
         say(`Qualité d'image : ${picture.quality}`, now);
       }
+      if (riding?.kind === 'ambulancia' && !seat && input.hit('KeyH')) riding.siren = !riding.siren;
       if (input.hit('KeyF') && player.down <= 0) {
         if (!riding) {
           const bus2 = openBus(), v = bus2 ?? fleet.nearest(player.x, player.z, 2.4);
@@ -341,6 +345,7 @@ async function start(): Promise<void> {
       traffic.pace = 1 - 0.2 * weather.wet;
       people.rain = weather.rain;
       traffic.update(dt, sky.time, at.x, at.z, riding ? people.obstacles() : [...people.obstacles(), me]);
+      ambulances.update(dt, at.x, at.z);
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
       job.update(dt, sky.hour);
     }
@@ -422,7 +427,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, people, graph, network, effects, picture, weather, camera, player, board, get seat() { return seat; }, job, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, ambulances, people, graph, network, effects, picture, weather, camera, player, board, get seat() { return seat; }, job, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

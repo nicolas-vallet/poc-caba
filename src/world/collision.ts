@@ -35,6 +35,11 @@ export class CollisionWorld {
     }
   }
 
+  /** Low wall or railing between two points. */
+  addWall(owner: string, ax: number, az: number, bx: number, bz: number, h: number): void {
+    this.add(owner, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), { ax, az, bx, bz, h });
+  }
+
   addPost(owner: string, x: number, z: number, r: number): void {
     this.add(owner, x - r, z - r, x + r, z + r, { x, z, r });
   }
