@@ -52,6 +52,9 @@ let parts: { bars: THREE.BufferGeometry; solid: THREE.BufferGeometry; cooler: TH
 interface Piece { x: number; y: number; z: number; nx: number; nz: number; w: number; hex: number }
 interface Details { bars: Piece[]; solid: Piece[]; cooler: Piece[] }
 
+/** Main colour of a front, from the random number of its building; hospitals are pale. */
+export const houseColour = (b: { c: number; k?: 1 }): number => (b.k ? [0xe9ebe6, 0xe2e0d6, 0xdfe5e4][b.c % 3] : WALLS[b.c % WALLS.length]);
+
 /** Is this point of a street clear of every crossing street? */
 export function clearOfCrossings(net: RoadNetwork, road: Road, x: number, z: number, margin: number): boolean {
   const o = net.nearest(x, z, (r) => r !== road && r.name !== road.name && r.cls !== 'service');
@@ -61,7 +64,7 @@ export function clearOfCrossings(net: RoadNetwork, road: Road, x: number, z: num
 function buildings(d: TileData, walls: MeshBuilder, solid: MeshBuilder, extra: Details): void {
   const shops = (d.s ?? []).map((s) => [s[0] / 100, s[1] / 100]);
   for (const b of d.b ?? []) {
-    const colour = b.k ? [0xe9ebe6, 0xe2e0d6, 0xdfe5e4][b.c % 3] : WALLS[b.c % WALLS.length];
+    const colour = houseColour(b);
     const top = b.h + 0.9 + KERB, seed = b.c / 1000, style = (seed * 13) % 1;
     const railing = (seed * 31) % 1 > 0.35 ? 0x17181a : 0xd9d6cc;
     b.p.forEach((ring, hole) => {
