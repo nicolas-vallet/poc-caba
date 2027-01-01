@@ -39,6 +39,19 @@ export interface Condition {
 }
 const SOUND: Condition = { power: 1, bend: 0 };
 
+/** What the weather does: share of the grip that is left, and the wind over the ground, m/s. */
+export interface Air { grip: number; windX: number; windZ: number }
+export const CALM: Air = { grip: 1, windX: 0, windZ: 0 };
+
+/** Push of the wind on the body, m/s²: along, then across. Still air is already in the top speed. */
+export function windPush(s: VehicleState, spec: VehicleSpec, air: Air): [number, number] {
+  const c = Math.cos(s.heading), q = Math.sin(s.heading), f = s.vx * c + s.vz * q;
+  // Houses halve what is measured above the roofs; a vehicle at rest stays put.
+  const k = 0.5 * Math.min(1, Math.abs(f) / 5), wa = (air.windX * c + air.windZ * q) * k, wc = (-air.windX * q + air.windZ * c) * k;
+  const rel = f - wa, body = (0.5 * 1.2 * spec.height) / spec.mass;
+  return [body * 0.4 * spec.width * (f * Math.abs(f) - rel * Math.abs(rel)), body * spec.length * wc * Math.hypot(rel, wc)];
+}
+
 export const resting = (x: number, z: number, heading: number): VehicleState =>
   ({ x, z, heading, vx: 0, vz: 0, spin: 0, steer: 0, pull: 0, sway: 0, skid: 0 });
 
@@ -56,9 +69,9 @@ const cornering = (slip: number) => -Math.sin(1.45 * Math.atan(11 * slip));
  * One step of a two-axle model with real tyres: grip follows the load on each axle, and what
  * is spent on braking or accelerating is lost for turning. Keep dt at 1/60 s or less.
  */
-export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt: number, cond: Condition = SOUND): void {
+export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt: number, cond: Condition = SOUND, air: Air = CALM): void {
   const cos = Math.cos(s.heading), sin = Math.sin(s.heading), L = spec.wheelbase;
-  const f = s.vx * cos + s.vz * sin, r = -s.vx * sin + s.vz * cos, v = Math.abs(f);
+  const f = s.vx * cos + s.vz * sin, r = -s.vx * sin + s.vz * cos, v = Math.abs(f), grip = spec.grip * air.grip;
 
   // The faster it goes, the less the driver turns the wheel.
   const limit = Math.min(spec.lock, (spec.grip * L) / Math.max(v * v, 0.01) + 0.07);
@@ -67,7 +80,7 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt:
 
   // Load on the axles, as a share of the weight: braking dips the nose.
   const shift = clamp((s.pull * spec.cog) / (G * L), -0.35, 0.35);
-  const load = clamp(spec.front - shift, 0.08, 0.92), nf = spec.grip * load, nr = spec.grip * (1 - load);
+  const load = clamp(spec.front - shift, 0.08, 0.92), nf = grip * load, nr = grip * (1 - load);
 
   // Engine and brakes, in m/s².
   let lf = 0, lr = 0;
@@ -94,7 +107,8 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt:
   const sf = Math.atan2(lat, Math.max(Math.abs(lon), 3)), sr = Math.atan2(r - s.spin * b, Math.max(v, 3));
   const yf = cornering(sf) * Math.sqrt(Math.max(0.04 * nf * nf, nf * nf - lf * lf));
   const yr = cornering(sr) * Math.sqrt(Math.max(0.04 * nr * nr, nr * nr - lr * lr)) * hold * 1.06;
-  const ahead = lf * cs - yf * sn + lr, front = yf * cs + lf * sn, across = front + yr;
+  const [pushed, blown] = air.windX || air.windZ ? windPush(s, spec, air) : [0, 0];
+  const ahead = lf * cs - yf * sn + lr + pushed, front = yf * cs + lf * sn, across = front + yr + blown;
 
   s.pull += (ahead - s.pull) * Math.min(1, dt * 9);
   s.sway += (across - s.sway) * Math.min(1, dt * 9);

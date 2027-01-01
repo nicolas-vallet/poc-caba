@@ -15,6 +15,10 @@ export const world = {
   /** 0 by day, 1 at night. */
   uNight: { value: 0 },
   uTime: { value: 0 },
+  /** Film of water, puddles, rain falling now, each 0 … 1. */
+  uWet: { value: new THREE.Vector3() },
+  /** Wind towards x and z and its strength, m/s; the last number only grows, and sets the swaying. */
+  uWind: { value: new THREE.Vector4(0, 0, 3, 0) },
   /** Street lighting seen from above, and the square it covers: x, z, size. */
   uLampMap: { value: blank as THREE.Texture },
   uLampArea: { value: new THREE.Vector3(0, 0, 1) },
@@ -42,6 +46,9 @@ interface Patch {
   head?: string;
   /** Sets `diffuseColor`, and may set `pRough`, `pMetal`, `pGlow`, `pNormal` (world space) and `pAO`. */
   body?: string;
+  /** How much water darkens and smooths it, 0 … 1, and whether puddles form on it. */
+  wet?: number;
+  pools?: boolean;
   /** Changes `material` before the lights. */
   coat?: string;
 }
@@ -59,7 +66,7 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
     }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWorld; uniform float uTime; ${p.vertexHead ?? ''}`)
+        varying vec3 vWorld; uniform float uTime; uniform vec4 uWind; ${p.vertexHead ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.vertex ?? ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -71,20 +78,25 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWorld;
-        uniform float uNight; uniform float uTime; uniform sampler2D uLampMap; uniform vec3 uLampArea; uniform vec3 uEmit[12];
+        uniform float uNight; uniform float uTime; uniform sampler2D uLampMap; uniform vec3 uLampArea; uniform vec3 uEmit[12]; uniform vec3 uWet;
         ${maps}
-        float pRough, pMetal, pAO; vec3 pGlow, pNormal;
+        float pRough, pMetal, pAO, pFilm, pMirror; vec3 pGlow, pNormal;
         float h1(vec2 p) { vec3 a = fract(vec3(p.xyx) * .1031); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
+        ${p.pools ? RIPPLES : ''}
         ${p.head ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        pRough = roughness; pMetal = metalness; pAO = 1.0; pGlow = vec3(0.0); pNormal = vec3(0.0);
-        ${p.body ?? ''}`)
+        pRough = roughness; pMetal = metalness; pAO = 1.0; pFilm = pMirror = 0.0; pGlow = vec3(0.0); pNormal = vec3(0.0);
+        ${p.body ?? ''}
+        ${p.wet ? soak(p.wet, !!p.pools) : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = pRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = pMetal;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         ${p.coat ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (dot(pNormal, pNormal) > 0.1) normal = normalize((viewMatrix * vec4(pNormal, 0.0)).xyz);`)
+      // How much the ground mirrors, for the last pass of the picture: see picture.ts.
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        ${p.pools ? 'gl_FragColor.a = 1.0 - pMirror;' : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += pGlow;`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
@@ -95,11 +107,54 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
           vec3 lamp = texture2D(uLampMap, at).rgb;
           float fall = vWorld.y < 7.5 ? 1.0 : exp(-(vWorld.y - 7.5) * 0.3);
           float facing = nW.y > 0.0 ? mix(0.5, 1.0, nW.y) : mix(0.5, 0.18, -nW.y);
+          // Lamps mirrored by the film of water
+          reflectedLight.indirectSpecular += lamp * lamp * pFilm * 0.5 * fall * uNight;
           reflectedLight.indirectDiffuse += diffuseColor.rgb * (1.0 - 0.7 * metalnessFactor) * lamp * lamp * 2.4 * fall * facing * uNight * mix(0.6, 1.0, pAO);
         }`);
   };
   return m;
 }
+
+/** Rings spread by the drops in standing water; returns the slope of the surface. */
+const RIPPLES = /* glsl */ `
+  float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + 1.0), f.x), f.y); }
+  vec2 ripples(vec2 p) {
+    vec2 n = vec2(0.0);
+    for (int i = 0; i < 2; i++) {
+      vec2 q = p * (i == 0 ? 3.1 : 4.3) + float(i) * 7.7, cell = floor(q);
+      float id = h1(cell + float(i) * 31.0), t = uTime * 1.5 + id, turn = floor(t); t -= turn;
+      vec2 d = fract(q) - 0.5 - (vec2(h1(cell + turn), h1(cell + turn + 5.0)) - 0.5) * 0.4;
+      float r = length(d), w = r - t * 0.34;
+      n += d / max(r, 0.01) * sin(w * 55.0) * smoothstep(0.07, 0.0, abs(w)) * (1.0 - t) * step(h1(cell + turn + 9.0), uWet.z * 1.3);
+    }
+    return n;
+  }
+`;
+/** Water darkens what it soaks, smooths what faces the sky, and gathers in the hollows. */
+const soak = (porous: number, pools: boolean) => /* glsl */ `
+  if (uWet.x > 0.0) {
+    vec3 gN = inverseTransformDirection(normalize(vNormal), viewMatrix);
+    float up_ = ${pools ? '1.0' : 'mix(0.35, 1.0, smoothstep(0.0, 0.7, gN.y))'}, film = uWet.x * up_ * ${porous.toFixed(2)};
+    diffuseColor.rgb *= 1.0 - 0.55 * film;
+    pRough = mix(pRough, min(pRough, 0.34), film * ${pools ? '0.9' : '0.7'});
+    pFilm = film * smoothstep(0.5, 0.9, gN.y) * 0.05;
+    ${pools ? `{
+      float far_ = length(vWorld - cameraPosition);
+      float hollow = soft(vWorld.xz * 0.22) * 0.6 + soft(vWorld.zx * 0.71 + 9.0) * 0.3 + soft(vWorld.xz * 2.3) * 0.1;
+      float pool = smoothstep(0.0, 0.07, hollow - mix(0.78, 0.54, uWet.y)) * smoothstep(0.02, 0.2, uWet.y);
+      vec2 rip = far_ < 26.0 && uWet.z > 0.01 ? ripples(vWorld.xz) * 0.16 * smoothstep(26.0, 10.0, far_) : vec2(0.0);
+      pRough = mix(pRough, 0.05 + 0.1 * smoothstep(20.0, 80.0, far_), pool);
+      diffuseColor.rgb *= 1.0 - 0.45 * pool;
+      pNormal = normalize(mix(pNormal, vec3(rip.x, 1.0, rip.y), max(pool, film * 0.45)));
+      // Houses hide most of the sky that the water would mirror.
+      vec3 seen = reflect(normalize(vWorld - cameraPosition), pNormal);
+      pAO = mix(pAO, mix(0.4, 1.0, smoothstep(0.12, 0.6, seen.y)), pool);
+      pFilm = max(pFilm, pool * 0.08);
+      pMirror = max(pool, film * 0.3);
+    }` : ''}
+  }
+`;
 
 const GROUND = /* glsl */ `
   /** Same texture at two scales, mixed by large soft patches: no visible repeat. */
@@ -280,19 +335,30 @@ const SURF_VERTEX = { vertexHead: 'attribute vec3 aSurf; varying vec3 vSurf;', v
 
 /** Leafy cards: normals come from the crown's centre, leaves let the light through. */
 const WIND = `{
-  float k = max(0.0, transformed.y) * 0.02;
+  float k = max(0.0, transformed.y) * 0.02 * (0.5 + uWind.z * 0.17), t = uWind.w;
   #ifdef USE_INSTANCING
-    float ph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+    vec3 root = instanceMatrix[3].xyz;
   #else
-    float ph = position.x + position.z;
+    vec3 root = vec3(0.0);
   #endif
-  transformed.x += sin(uTime * 1.3 + ph + position.y * 2.0) * k + sin(uTime * 4.1 + position.z * 9.0) * k * 0.35;
-  transformed.z += cos(uTime * 1.1 + ph * 1.3 + position.x * 2.0) * k;
+  float ph = root.x * 0.37 + root.z * 0.23;
+  transformed.x += sin(t * 1.3 + ph + position.y * 2.0) * k + sin(t * 4.1 + position.z * 9.0) * k * 0.35;
+  transformed.z += cos(t * 1.1 + ph * 1.3 + position.x * 2.0) * k;
+  #ifdef USE_INSTANCING
+  {
+    // Bends with the wind; gusts run down the street from tree to tree.
+    float gust = 0.7 + 0.3 * sin(t * 0.9 - dot(root.xz, uWind.xy) / max(uWind.z, 1.0) * 0.07);
+    vec3 lean = vec3(uWind.x, 0.0, uWind.y) * 0.014 * gust * length(instanceMatrix[1].xyz) * clamp(transformed.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 a = instanceMatrix[0].xyz, b = instanceMatrix[2].xyz;
+    transformed.x += dot(a, lean) / dot(a, a);
+    transformed.z += dot(b, lean) / dot(b, b);
+  }
+  #endif
 }`;
 
 export const materials = {
   facade: patch(std({ vertexColors: true, side: THREE.DoubleSide }), {
-    key: 'facade', surfaces: ['plaster', 'brick'],
+    key: 'facade', wet: 0.35, surfaces: ['plaster', 'brick'],
     vertexHead: `attribute vec4 aWall; attribute float aSeed;
       flat varying vec2 vKind; varying float vU; flat varying float vLen; flat varying float vSeed; varying float vY; flat varying vec3 vN;`,
     vertex: 'vU = aWall.x; vLen = aWall.y; vKind = aWall.zw; vSeed = aSeed; vY = position.y; vN = normal;',
@@ -300,7 +366,7 @@ export const materials = {
   }),
   /** Painted, metallic or luminous parts, described vertex by vertex: roof, kerb, furniture, vehicles. */
   solid: patch(std({ vertexColors: true }), {
-    key: 'solid', surfaces: ['plaster'], ...SURF_VERTEX, head: 'varying vec3 vSurf;',
+    key: 'solid', wet: 0.8, surfaces: ['plaster'], ...SURF_VERTEX, head: 'varying vec3 vSurf;',
     body: `{
       pRough = vSurf.x; pMetal = vSurf.y;
       vec4 s = texture2D(c_plaster, vWorld.xz / 5.3 + vWorld.y * 0.11), m = texture2D(c_plaster, vWorld.zx / 31.0);
@@ -320,13 +386,13 @@ export const materials = {
     key: 'glass', ...SURF_VERTEX, head: 'varying vec3 vSurf;', body: 'pRough = vSurf.x; pMetal = vSurf.y;',
   }),
   asphalt: patch(std({}), {
-    key: 'asphalt', surfaces: ['asphalt'], head: GROUND,
+    key: 'asphalt', wet: 1, pools: true, surfaces: ['asphalt'], head: GROUND,
     body: `{ vec4 c, r; ground(c_asphalt, r_asphalt, ${METRES.asphalt.toFixed(1)}, c, r);
       float big = texture2D(r_asphalt, vWorld.xz / 83.0).b;
       diffuseColor.rgb = c.rgb * (0.8 + 0.5 * big); pRough = c.a; pAO = r.a; pNormal = up(r, 1.3); }`,
   }),
   pavement: patch(std({}), {
-    key: 'pavement', surfaces: ['pavement', 'plaster'], head: GROUND,
+    key: 'pavement', wet: 0.9, pools: true, surfaces: ['pavement', 'plaster'], head: GROUND,
     body: `{ vec2 uv = vWorld.xz / ${METRES.pavement.toFixed(1)};
       // Every owner lays their own pavement: the tint changes from house to house.
       vec2 lot = floor(vWorld.xz / vec2(8.7, 9.3)); float id = h1(lot), turn = h1(lot + 9.0);
@@ -337,27 +403,27 @@ export const materials = {
       pRough = c.a; pAO = r.a; pNormal = up(r, 1.2); }`,
   }),
   grass: patch(std({}), {
-    key: 'grass', surfaces: ['grass'], head: GROUND,
+    key: 'grass', wet: 0.5, surfaces: ['grass'], head: GROUND,
     body: `{ vec4 c, r; ground(c_grass, r_grass, ${METRES.grass.toFixed(1)}, c, r);
       diffuseColor.rgb = c.rgb * (0.75 + 0.6 * texture2D(r_grass, vWorld.xz / 47.0).b); pRough = 0.95; pAO = r.a; pNormal = up(r, 1.0); }`,
   }),
   /** Gravel paths, sports grounds, ballast: tinted by vertex. */
   cover: patch(std({ vertexColors: true }), {
-    key: 'cover', surfaces: ['asphalt'], head: GROUND,
+    key: 'cover', wet: 0.9, surfaces: ['asphalt'], head: GROUND,
     body: '{ vec4 c, r; ground(c_asphalt, r_asphalt, 2.6, c, r); diffuseColor.rgb *= c.rgb * 7.5; pRough = 0.95; pAO = r.a; pNormal = up(r, 1.6); }',
   }),
   paint: patch(std({ vertexColors: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, transparent: true }), {
-    key: 'paint', surfaces: ['asphalt'],
+    key: 'paint', wet: 0.7, surfaces: ['asphalt'],
     body: `{ vec4 r = texture2D(r_asphalt, vWorld.xz / 5.0); float worn = texture2D(r_asphalt, vWorld.xz / 19.0).b;
       diffuseColor.a = clamp(smoothstep(0.12, 0.5, r.b + 0.55 - worn * 0.5) * 0.9 + 0.06, 0.0, 0.92); diffuseColor.rgb *= 0.72; }`,
   }),
   trunk: patch(std({ color: 0x7d6c5a }), {
-    key: 'trunk', surfaces: ['plaster'],
+    key: 'trunk', wet: 0.8, surfaces: ['plaster'],
     body: `{ float a = atan(normalize(vNormal).x, normalize(vNormal).z); vec4 s = texture2D(c_plaster, vec2(a * 0.4 + vWorld.x, vWorld.y * 0.22));
       diffuseColor.rgb *= 0.35 + s.r * s.r * 0.9 * smoothstep(0.6, 0.95, texture2D(c_plaster, vec2(vWorld.x + vWorld.z, vWorld.y) * 0.8).g + 0.12); pRough = 0.95; }`,
   }),
   leaves: patch(std({ side: THREE.DoubleSide, alphaTest: 0.42, roughness: 0.62 }), {
-    key: 'leaves', vertex: WIND, vertexHead: 'attribute float aShade; varying float vShade;',
+    key: 'leaves', wet: 0.5, vertex: WIND, vertexHead: 'attribute float aShade; varying float vShade;',
     head: 'varying float vShade;', body: 'diffuseColor.rgb *= vShade; pAO = vShade;',
   }),
   grassBlades: patch(std({ side: THREE.DoubleSide, alphaTest: 0.35, roughness: 0.8 }), {
@@ -370,17 +436,19 @@ export const materials = {
       varying vec3 vTint;
       mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }`,
     vertex: `{
-      // aJoint: hip/shoulder height, knee/elbow height, side, limb (1 leg, 2 arm). aGait: phase, stride, down, height.
+      // aJoint: hip/shoulder height, knee/elbow height, side, limb (1 leg, 2 arm). aGait: phase, stride, down, height (+5 when holding an umbrella).
+      bool holds = aGait.w > 5.0; float tall = holds ? aGait.w - 5.0 : aGait.w;
       float s = sin(aGait.x + (aJoint.z > 0.0 ? 3.14159 : 0.0)), c = cos(aGait.x + (aJoint.z > 0.0 ? 3.14159 : 0.0));
       if (aJoint.w > 0.5) {
         bool leg = aJoint.w < 1.5;
         float bend = leg ? -max(0.0, c) * 1.0 * aGait.y : 0.25 + 0.35 * aGait.y;
+        bool up_ = holds && !leg && aJoint.z < 0.0; if (up_) bend = 2.1;
         if (transformed.y < aJoint.y) { transformed.xy = rot2(bend) * (transformed.xy - vec2(0.0, aJoint.y)) + vec2(0.0, aJoint.y); objectNormal.xy = rot2(bend) * objectNormal.xy; }
-        float swing = (leg ? 0.62 : -0.5) * s * aGait.y;
+        float swing = up_ ? 0.25 : (leg ? 0.62 : -0.5) * s * aGait.y;
         transformed.xy = rot2(swing) * (transformed.xy - vec2(0.0, aJoint.x)) + vec2(0.0, aJoint.x);
       }
       transformed.y += abs(cos(aGait.x)) * 0.035 * aGait.y;
-      transformed *= aGait.w;
+      transformed *= tall;
       transformed.xy = rot2(-1.5 * aGait.z) * transformed.xy; transformed.y += 0.14 * aGait.z;
       vTint = aPart < 0.5 ? aTop : aPart < 1.5 ? aBottom : aPart < 2.5 ? aSkin : aPart < 3.5 ? aHair : vec3(0.03);
     }`,

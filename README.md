@@ -21,6 +21,7 @@ npm run build    # site statique dans dist/
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
 | T | avancer l'heure de 2 h |
+| C | changer le temps qu'il fait |
 | G | qualité d'image : basse, moyenne, haute |
 
 Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés ou en circulation se conduisent aussi.
@@ -28,6 +29,8 @@ Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo. Un de chaqu
 Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
 
 Attendre à un arrêt fait venir un colectivo d'une des lignes qui le desservent. On y voyage assis, côté fenêtre ; la souris tourne la tête.
+
+Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuages, pluie, orage, puis pampero (vent froid du sud-ouest après l'orage) ou sudestada (vent du sud-est et longue pluie). La pluie mouille les rues, forme des flaques et réduit l'adhérence ; le vent penche les arbres et déporte surtout les deux-roues. Les éclairs sont supprimés si le système demande de réduire les animations.
 
 La qualité d'image commence à « haute » et baisse d'elle-même si la machine ne suit pas, tant qu'on n'a pas choisi avec G.
 
@@ -51,6 +54,8 @@ La qualité d'image commence à « haute » et baisse d'elle-même si la machine
 | Modèles de véhicules | **Inventés**, sans marque ; cotes et masses plausibles |
 | Autres véhicules et passants | **Inventés** ; ils suivent les vrais sens uniques et les feux cartographiés, dont les durées sont inventées |
 | Textures, dessin des façades, vitrines, balcons | **Inventés** (générés par le jeu, pas de photos) |
+| Températures | Normales de janvier de l'Observatorio Central (1991-2020) : 20,2 °C au plus bas, 30,1 °C au plus haut ; l'effet de chaque temps est **inventé** |
+| Météo | Types de temps et origine des vents réels ; durée, force et fréquence **inventées** (il pleut bien plus souvent que dans la réalité) |
 | Relief (sol plat), tranchée du Sarmiento (voies au niveau du sol) | **Simplifiés** |
 
 ## Organisation
@@ -62,7 +67,7 @@ tools/extract_buses.py    tire des horaires officiels les lignes qui traversent 
 tools/build_map.py        en fait des tuiles de 250 m dans public/map/
 tools/areas.json          zones : nom, emprise, point de départ
 src/map/                  format des tuiles, projection, réseau de rues
-src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, image finale
+src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, météo, image finale
 src/vehicles/             caractéristiques, physique, modèles, dégâts, livrées, lignes de bus, circulation
 src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```

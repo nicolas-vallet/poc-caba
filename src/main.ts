@@ -15,6 +15,7 @@ import { City } from './world/city';
 import { Effects } from './world/effects';
 import { night, prepareMaterials } from './world/materials';
 import { Picture, QUALITIES } from './world/picture';
+import { Precipitation } from './world/precipitation';
 import { Sky } from './world/sky';
 
 const STEP = 1 / 120;
@@ -41,6 +42,8 @@ async function start(): Promise<void> {
   const network = new BusNetwork(city.buses, graph);
   const traffic = new Traffic(graph, fleet, Math.random, network);
   const effects = new Effects();
+  const { weather } = sky, falling = new Precipitation((x, z) => city.height(x, z));
+  fleet.air = (speed) => ({ grip: weather.grip(speed), windX: weather.windX, windZ: weather.windZ });
   fleet.keepClear = (x, z) => network.stops.some((s) => Math.abs(s.x - x) < 15 && Math.abs(s.z - z) < 15 && Math.hypot(s.x - x, s.z - z) < 15);
   const people = new People(graph);
   people.height = (x, z) => city.height(x, z);
@@ -52,6 +55,7 @@ async function start(): Promise<void> {
     traffic.target = q.cars;
     traffic.buses = Math.round(q.cars / 5);
     people.target = q.people;
+    falling.density = q.effects ? 1 : 0.5;
   };
   const player = new Player();
   const rider = new Figure();
@@ -59,7 +63,7 @@ async function start(): Promise<void> {
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 70, 0.5, 0.7, 1.3);
-  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, player.figure.group, beam, beam.target);
+  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, falling.group, player.figure.group, beam, beam.target);
   picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
@@ -258,6 +262,10 @@ async function start(): Promise<void> {
     }
     if (playing && !planOpen) {
       if (input.hit('KeyT')) sky.hour += 2;
+      if (input.hit('KeyC')) {
+        weather.cycle();
+        say(`Météo : ${weather.label.toLowerCase()}`, now);
+      }
       if (input.hit('KeyG')) {
         picture.auto = false;
         picture.set(QUALITIES[(QUALITIES.indexOf(picture.quality) + 1) % QUALITIES.length]);
@@ -316,6 +324,8 @@ async function start(): Promise<void> {
     for (const [v, m] of signs) if (!fleet.all.has(v) || Math.hypot(v.x - at.x, v.z - at.z) > 90) { v.mesh.remove(m); m.geometry.dispose(); const k = m.material as THREE.MeshStandardMaterial; k.map?.dispose(); k.dispose(); signs.delete(v); }
     if (!planOpen && city.ready(at.x, at.z, 60)) {
       const me = { x: at.x, z: at.z, r: riding ? 1 : RADIUS };
+      traffic.pace = 1 - 0.2 * weather.wet;
+      people.rain = weather.rain;
       traffic.update(dt, sky.time, at.x, at.z, riding ? people.obstacles() : [...people.obstacles(), me]);
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
     }
@@ -356,6 +366,8 @@ async function start(): Promise<void> {
       $('hood').textContent = `${city.index.name}, Buenos Aires`;
       const h = Math.floor(sky.hour), m = Math.floor((sky.hour % 1) * 60);
       $('clock').textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      $('weather').textContent = `${weather.label}, ${Math.round(weather.temperature(sky.hour))} °C`;
+      $('wind').textContent = `Vent ${weather.origin} ${Math.round(weather.wind * 3.6)} km/h`;
       $('ride').hidden = !riding;
       if (riding) {
         $('dial').hidden = !!seat;
@@ -379,6 +391,9 @@ async function start(): Promise<void> {
         play.focus();
       }
     }
+    effects.wind.x = weather.windX;
+    effects.wind.z = weather.windZ;
+    falling.update(planOpen ? 0 : dt, weather, sky.day, sky.flash, camera, renderer.domElement.height, riding);
     effects.update(dt, renderer.domElement.height);
     picture.render(dt);
   };
@@ -390,7 +405,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, people, graph, network, effects, picture, camera, player, board, get seat() { return seat; }, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, people, graph, network, effects, picture, weather, camera, player, board, get seat() { return seat; }, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

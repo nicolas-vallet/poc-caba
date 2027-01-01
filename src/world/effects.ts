@@ -67,11 +67,15 @@ export class Effects {
     if (Math.random() < 0.25) this.add({ x: bx, y: y + 0.15, z: bz, vy: 0.4, life: 1.1, size: 0.4, grow: 1.5, tint: 0.7, alpha: 0.12 });
   }
 
+  /** Smoke goes where the wind takes it. */
+  wind = { x: 0, z: 0 };
+
   update(dt: number, tall: number): void {
     const p = this.cloud.geometry.attributes.position as THREE.BufferAttribute, k = this.cloud.geometry.attributes.aLook as THREE.BufferAttribute;
     this.puffs = this.puffs.filter((o) => (o.age += dt) < o.life);
     this.puffs.forEach((o, i) => {
       if (o.spark) o.vy -= 9.8 * dt;
+      if (!o.spark) { const k = Math.min(1, dt * 1.2); o.vx += (this.wind.x * 0.5 - o.vx) * k; o.vz += (this.wind.z * 0.5 - o.vz) * k; }
       o.x += o.vx * dt;
       o.y = Math.max(0.02, o.y + o.vy * dt);
       o.z += o.vz * dt;
