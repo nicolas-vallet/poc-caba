@@ -42,7 +42,22 @@ export function bodyPieces(long: boolean, skirt: boolean): Piece[] {
   add(ball([0.055, 1.575, 0], [0.05, 0.045, 0.045]), Part.Skin);
   add(ball([0.112, 1.612, 0], [0.018, 0.022, 0.013]), Part.Skin);
   for (const s of [-1, 1] as const) add(ball([0.015, 1.615, s * 0.077], [0.02, 0.03, 0.01]), Part.Skin);
-  const hair = new THREE.SphereGeometry(1, fine ? 20 : 11, fine ? 14 : 7, 0, Math.PI * 2, 0, 1.75).scale(0.104, 0.122, 0.09).rotateZ(0.42).translate(0.012, 1.643, 0);
+  const hair = new THREE.SphereGeometry(1, fine ? 64 : 11, fine ? 30 : 7, 0, Math.PI * 2, 0, 1.9);
+  const at = hair.attributes.position;
+  for (let i = 0; i < at.count; i++) {
+    // Locks that run down from the crown, with an uneven edge
+    const x = at.getX(i), y = at.getY(i), z = at.getZ(i), a = Math.atan2(z, x), down = 1 - y;
+    const k = 1 + (0.035 * Math.sin(a * 11 + y * 3) + 0.022 * Math.sin(a * 27 - y * 5)) * Math.min(1, down * 2) + 0.02;
+    at.setXYZ(i, x * k, y * k - 0.07 * Math.max(0, down - 0.8) * Math.sin(a * 9), z * k);
+  }
+  hair.scale(0.1, 0.118, 0.087).rotateZ(0.5).translate(0.008, 1.645, 0);
+  hair.computeVertexNormals();
+  if (fine) for (const s of [-1, 1]) {
+    add(ball([0.096, 1.64, s * 0.03], [0.012, 0.008, 0.013]), Part.Top);
+    add(ball([0.105, 1.64, s * 0.029], [0.0055, 0.006, 0.006]), Part.Hair);
+    add(limb([0.104, 1.658, s * 0.016], [0.096, 1.66, s * 0.044], 0.005, 0.004), Part.Hair);
+  }
+  if (fine) add(limb([0.098, 1.575, -0.02], [0.098, 1.575, 0.02], 0.005, 0.005), Part.Bottom);
   add(hair, Part.Hair);
   if (long) add(limb([-0.05, 1.64, 0], [-0.075, 1.42, 0], 0.08, 0.05, 0.7), Part.Hair);
   for (const s of [-1, 1] as const) {

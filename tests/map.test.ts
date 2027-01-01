@@ -34,6 +34,18 @@ describe('geography', () => {
     expect(where).toContain('Avenida Medrano');
   });
 
+  it('keeps the buildings off the carriageway', () => {
+    let on = 0;
+    for (const { i, j, d } of tiles)
+      for (const b of d.b ?? [])
+        for (let k = 0; k < b.p[0].length; k += 2) {
+          const x = i * index.tile + b.p[0][k] / 100, z = j * index.tile + b.p[0][k + 1] / 100;
+          const hit = net.nearest(x, z, (r) => r.cls !== 'service');
+          if (hit && Math.hypot(hit.x - x, hit.z - z) < hit.road.width / 2) on++;
+        }
+    expect(on).toBe(0);
+  });
+
   it('covers the whole neighbourhood', () => {
     const area = index.hood.reduce((sum, r) => {
       let a = 0;

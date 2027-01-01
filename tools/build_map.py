@@ -144,7 +144,7 @@ class Builder:
 
     # ------------------------------------------------------------ buildings
     def buildings(self):
-        self.bld = []
+        self.bld, self.trimmed = [], 0
         for g, p in self.local("building"):
             if p.get("is_underground") or not self.area.contains(g.centroid):
                 continue
@@ -291,6 +291,24 @@ class Builder:
                 for n, part in enumerate(polys(b.intersection(strip) if len(groups) > 1 else b)):
                     if part.area >= 8:
                         out.append((orient(part), {**p, "id": f"{p['id']}.{g[0]:.0f}.{n}", "survey": g[1]}))
+        self.bld = out
+        self.reindex()
+
+    def trim(self):
+        """Outlines drawn from aerial pictures lean or follow the eaves: cut away what
+        would stand on the carriageway and on the narrowest of pavements."""
+        street = unary_union([r["line"].buffer(r["w"] / 2 + 1.3) for r in self.net if r["cls"] != "service"])
+        shapely.prepare(street)
+        out = []
+        for b, p in self.bld:
+            if not street.intersects(b):
+                out.append((b, p))
+                continue
+            rest = b.difference(street)
+            self.trimmed += not p.get("syn") and b.area - rest.area > 1
+            for n, part in enumerate(polys(rest.simplify(0.25).buffer(0))):
+                if part.area >= 8:
+                    out.append((orient(part), {**p, "id": f"{p['id']}/{n}"} if n else p))
         self.bld = out
         self.reindex()
 
@@ -476,7 +494,8 @@ class Builder:
 
     def emit_buildings(self):
         avenue = unary_union([r["line"] for r in self.net if r["cls"] in AVENUES and r["w"] >= 9])
-        self.stats = {"buildings": len(self.bld), "surveyed": 0, "invented": self.invented}
+        self.stats = {"buildings": len(self.bld), "surveyed": 0, "invented": self.invented,
+                      "trimmed": self.trimmed}
         self.heights = []
         for i, (b, p) in enumerate(self.bld):
             floors, h, est = p.get("num_floors"), p.get("height"), 0
@@ -734,10 +753,12 @@ class Builder:
         self.city_blocks()
         self.census()
         self.roads()
+        self.trim()
         self.addresses()
         self.facades()
         self.match()
         self.infill()
+        self.trim()
         self.facades()
         self.emit_buildings()
         self.ground()

@@ -50,6 +50,7 @@ export class Traffic {
   private rank = new Map<Vehicle, number>();
   private clock = 0;
   private started = false;
+  private was = { x: 0, z: 0 };
 
   constructor(private graph: StreetGraph, private fleet: Fleet, private random: () => number = Math.random) {
     this.beams = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0), beamMaterial(), 90);
@@ -97,6 +98,9 @@ export class Traffic {
 
   update(dt: number, time: number, x: number, z: number, people: Obstacle[]): void {
     this.clock += dt;
+    // Carried far away by the map: fill the streets again at once.
+    if (Math.hypot(x - this.was.x, z - this.was.z) > 60) this.started = false;
+    this.was = { x, z };
     for (let n = 0; this.cars.length < this.target && n < (this.started ? 2 : 200); n++) this.spawn(x, z);
     this.started = true;
     for (let i = this.cars.length - 1; i >= 0; i--) {

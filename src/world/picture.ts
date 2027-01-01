@@ -122,7 +122,7 @@ export class Picture {
     }
     if (!this.composer) return this.renderer.render(this.scene, this.camera);
     this.bloom!.strength = 0.06 + 0.1 * world.uNight.value;
-    this.bloom!.threshold = 1.3 - 0.3 * world.uNight.value;
+    this.bloom!.threshold = 1.35 - 0.12 * world.uNight.value;
     if (this.ao) {
       const u = this.ao.uniforms, h = Math.tan((this.camera.fov * Math.PI) / 360);
       u.tDepth.value = this.composer.readBuffer.depthTexture;

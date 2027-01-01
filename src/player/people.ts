@@ -26,6 +26,7 @@ export class People {
   private gait: THREE.InstancedBufferAttribute[] = [];
   private tints: THREE.InstancedBufferAttribute[][] = [];
   private started = false;
+  private was = { x: 0, z: 0 };
   static readonly MAX = 90;
 
   constructor(private graph: StreetGraph, private random: () => number = Math.random) {
@@ -92,6 +93,9 @@ export class People {
 
   update(dt: number, x: number, z: number, player: Obstacle | null, vehicles: Iterable<Vehicle>): void {
     const fast = [...vehicles].filter((v) => v.speed > 2.5 || v.speed < -2.5);
+    // Carried far away by the map: fill the streets again at once.
+    if (Math.hypot(x - this.was.x, z - this.was.z) > 60) this.started = false;
+    this.was = { x, z };
     this.walkers.forEach((list, kind) => {
       for (let n = 0; list.length < Math.min(People.MAX, this.target / 2) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
       for (let i = list.length - 1; i >= 0; i--) if (Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);

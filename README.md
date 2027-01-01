@@ -32,12 +32,12 @@ La qualité d'image commence à « haute » et baisse d'elle-même si la machine
 | --- | --- |
 | Tracé, nom, classe et sens des rues, voies ferrées, parcs | OpenStreetMap, via Overture Maps |
 | Passages piétons, feux, arrêts de bus, stations Ecobici, bouches de subte | OpenStreetMap (position ramenée au trottoir le plus proche) |
-| Emprise au sol des bâtiments | Google Open Buildings, OpenStreetMap, Microsoft |
+| Emprise au sol des bâtiments | Google Open Buildings, OpenStreetMap, Microsoft ; 1 578 contours vus du ciel débordaient sur la rue et ont été **rognés** |
 | Enseignes des commerces | Overture Places, placées sur la façade la plus proche |
 | Arbres : position, espèce, hauteur | Recensement de l'arbolado de la Ville (rues 2017-2018, parcs), environ 12 000 |
-| Nombre d'étages | Relevé d'usage du sol de la Ville (2022-2024) pour 7 767 bâtiments sur 18 636, **estimé** pour les autres (`est: 1` dans les tuiles) |
+| Nombre d'étages | Relevé d'usage du sol de la Ville (2022-2024) pour 7 845 bâtiments sur 18 526, **estimé** pour les autres (`est: 1` dans les tuiles) |
 | Largeur des chaussées | Mesurée entre les îlots officiels, moins les trottoirs du recensement, pour 783 tronçons sur 938, sinon **estimée** |
-| Contour des bâtiments absents des sources | **Inventé** pour 2 197 bâtiments (`syn: 1`), sur des parcelles réelles |
+| Contour des bâtiments absents des sources | **Inventé** pour 2 083 bâtiments (`syn: 1`), sur des parcelles réelles |
 | Lampadaires | Position **inventée** ; lumière blanche, comme les LED de la Ville |
 | Circulation et passants | **Inventés** ; ils suivent les vrais sens uniques et les feux cartographiés, dont les durées sont inventées |
 | Textures, dessin des façades, vitrines, balcons | **Inventés** (générés par le jeu, pas de photos) |
