@@ -102,14 +102,14 @@ export class Precipitation {
       transparent: true, depthWrite: false, uniforms: { ...shared, ...this.splashUniforms },
       vertexShader: /* glsl */ `attribute float aBorn; uniform float uTime, uTall; varying vec4 vC; varying float vT; ${LIGHT} ${CABIN}
         void main() { float t = (uTime - aBorn) / .24; vT = t; vec4 p = viewMatrix * vec4(position, 1.);
-          vC = vec4(light(position), .36 * (1. - t));
+          vC = vec4(light(position), .26 * (1. - t));
           bool off = t < 0. || t > 1. || sheltered(position);
           gl_Position = off ? vec4(2., 2., 2., 1.) : projectionMatrix * p;
-          gl_PointSize = min(60., .11 * uTall * projectionMatrix[1][1] * .5 / -p.z); }`,
+          gl_PointSize = min(60., .085 * uTall * projectionMatrix[1][1] * .5 / -p.z); }`,
       // A tiny crown: droplets thrown up and outwards from the centre.
       fragmentShader: /* glsl */ `varying vec4 vC; varying float vT;
         void main() { vec2 d = (gl_PointCoord - .5) * 2.; d.y = -d.y; float a = 0.;
-          for (int i = 0; i < 5; i++) { float s = (float(i) - 2.) * .5; vec2 q = vec2(s * (.25 + .6 * vT), (1. - s * s * .5) * 2.4 * vT * (1. - vT) * .9 - .1);
+          for (int i = 0; i < 3; i++) { float s = (float(i) - 1.) * .8; vec2 q = vec2(s * (.25 + .6 * vT), (1. - s * s * .5) * 2.4 * vT * (1. - vT) * .9 - .1);
             a += smoothstep(.3, .0, length(d - q)) * .8; }
           if (a < .02) discard;
           gl_FragColor = vec4(vC.rgb * 1.5, min(1., a) * vC.a);

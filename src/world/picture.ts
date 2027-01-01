@@ -9,11 +9,12 @@ import { world } from './materials';
 export type Quality = 'basse' | 'moyenne' | 'haute';
 export const QUALITIES: Quality[] = ['basse', 'moyenne', 'haute'];
 
-export interface Settings { ratio: number; effects: boolean; occlusion: boolean; shadow: number; detail: number; cars: number; people: number }
+/** `mirror`: wet ground reflects what is on the screen, on top of the houses it always shows. */
+export interface Settings { ratio: number; effects: boolean; occlusion: boolean; mirror: boolean; shadow: number; detail: number; cars: number; people: number }
 export const SETTINGS: Record<Quality, Settings> = {
-  basse: { ratio: 1, effects: false, occlusion: false, shadow: 1024, detail: 5, cars: 22, people: 40 },
-  moyenne: { ratio: 1.25, effects: true, occlusion: false, shadow: 2048, detail: 50, cars: 40, people: 90 },
-  haute: { ratio: 2, effects: true, occlusion: true, shadow: 4096, detail: 90, cars: 56, people: 160 },
+  basse: { ratio: 1, effects: false, occlusion: false, mirror: false, shadow: 1024, detail: 5, cars: 22, people: 40 },
+  moyenne: { ratio: 1.25, effects: true, occlusion: false, mirror: true, shadow: 2048, detail: 50, cars: 40, people: 90 },
+  haute: { ratio: 2, effects: true, occlusion: true, mirror: true, shadow: 4096, detail: 90, cars: 56, people: 160 },
 };
 
 /** Darkens creases and the foot of things from the depth of the picture, and mirrors the street in wet ground. */
@@ -22,12 +23,13 @@ const OCCLUSION = {
     tDiffuse: { value: null }, tDepth: { value: null as THREE.Texture | null }, uNear: { value: 0.2 }, uFar: { value: 900 },
     uProj: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) },
     /** The vertical as the camera sees it. */
+    uShade: { value: 1 },
     uUp: { value: new THREE.Vector3(0, 1, 0) },
   },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: /* glsl */ `
     varying vec2 vUv; uniform sampler2D tDiffuse; uniform highp sampler2D tDepth;
-    uniform float uNear, uFar; uniform vec2 uProj, uSize; uniform vec3 uUp;
+    uniform float uNear, uFar, uShade; uniform vec2 uProj, uSize; uniform vec3 uUp;
     float depth(vec2 uv) { float d = texture2D(tDepth, uv).x; return uNear * uFar / (uFar - d * (uFar - uNear)); }
     vec3 place(vec2 uv) { float z = depth(uv); return vec3((uv * 2. - 1.) * uProj * z, -z); }
     /** What a horizontal mirror at p shows: colour, and how sure we are of it. */
@@ -53,7 +55,7 @@ const OCCLUSION = {
       vec4 c = texture2D(tDiffuse, vUv);
       float z = depth(vUv), ao = 0., wet = clamp(1. - c.a, 0., 1.);
       c.a = 1.;
-      if (z < 90.) {
+      if (z < 90. && uShade > .5) {
         vec3 p = place(vUv), n = normalize(cross(dFdx(p), dFdy(p)));
         float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.283;
         float radius = .9 / z / uProj.y * .5;
@@ -71,7 +73,7 @@ const OCCLUSION = {
         float dice = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
         vec4 m = mirror(p, smoothstep(.3, .9, wet), dice);
         float slant = 1. - max(0., dot(-normalize(p), uUp));
-        c.rgb = mix(c.rgb, m.rgb, m.a * wet * (.1 + .75 * slant * slant * slant) * smoothstep(120., 60., z));
+        c.rgb = mix(c.rgb, m.rgb, m.a * wet * (.035 + .9 * pow(slant, 3.4)) * smoothstep(120., 60., z));
       }
       gl_FragColor = c;
     }`,
@@ -127,14 +129,15 @@ export class Picture {
     if (!s.effects) return;
     const size = r.getDrawingBufferSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
-    if (s.occlusion) rt.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
+    if (s.mirror) rt.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
     const c = (this.composer = new EffectComposer(r, rt));
     c.setPixelRatio(1);
     c.setSize(size.x, size.y);
     const first = new RenderPass(this.scene, this.camera);
     c.addPass(first);
-    if (s.occlusion) {
+    if (s.mirror) {
       this.ao = new ShaderPass(OCCLUSION);
+      this.ao.uniforms.uShade.value = s.occlusion ? 1 : 0;
       c.addPass(this.ao);
     }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.3, 0.5, 1);
@@ -149,10 +152,13 @@ export class Picture {
       this.slow = dt > 1 / 34 ? this.slow + dt : Math.max(0, this.slow - dt * 0.7);
       if (this.slow > 2.5 && this.quality !== 'basse') this.set(QUALITIES[QUALITIES.indexOf(this.quality) - 1]);
     }
+    const wet = world.uWet.value.x > 0.02;
+    if (this.ao) this.ao.enabled = wet || this.ao.uniforms.uShade.value > 0;
+    world.uMirror.value = this.ao?.enabled ? 1 : 0;
     if (!this.composer) return this.renderer.render(this.scene, this.camera);
     this.bloom!.strength = 0.06 + 0.1 * world.uNight.value;
     this.bloom!.threshold = 1.35 - 0.12 * world.uNight.value;
-    if (this.ao) {
+    if (this.ao?.enabled) {
       const u = this.ao.uniforms, h = Math.tan((this.camera.fov * Math.PI) / 360);
       u.tDepth.value = this.composer.readBuffer.depthTexture;
       u.uNear.value = this.camera.near;

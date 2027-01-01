@@ -167,6 +167,10 @@ export class Sky {
     this.fog.color.setRGB(0.47, 0.62, 0.78).lerp(new THREE.Color(0.58, 0.34, 0.27), dusk * 0.7).multiplyScalar(0.05 + 0.95 * day);
     const g = (a: number, b: number) => (a + (b - a) * w.gloom) * (0.035 + 0.965 * day);
     this.fog.color.lerp(new THREE.Color(g(0.5, 0.17), g(0.55, 0.2), g(0.6, 0.225)), over);
+    world.uSkyLow.value.copy(this.fog.color);
+    world.uSkyTop.value.setRGB(0.004, 0.007, 0.02).lerp(new THREE.Color(0.085, 0.22, 0.56), day)
+      .lerp(new THREE.Color(0.6, 0.63, 0.66).multiplyScalar(day), 0.35 * w.cloud * (1 - over)).lerp(this.fog.color, over * 0.85);
+    if (this.flash > 0.01) world.uSkyLow.value.addScalar(this.flash * 0.5);
     this.fog.density = 0.0026 + 0.0012 * over + 0.0065 * w.rain;
     this.fog.color.r += 0.03 * dark; this.fog.color.g += 0.022 * dark; this.fog.color.b += 0.02 * dark;
 

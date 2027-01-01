@@ -17,6 +17,15 @@ export const world = {
   uTime: { value: 0 },
   /** Film of water, puddles, rain falling now, each 0 … 1. */
   uWet: { value: new THREE.Vector3() },
+  /** 1 when the picture reads the mirror mask left in the alpha channel. Otherwise alpha stays at 1: the page shows through the canvas. */
+  uMirror: { value: 0 },
+  /** Sky at the horizon and overhead, for what water mirrors. */
+  uSkyLow: { value: new THREE.Color() },
+  uSkyTop: { value: new THREE.Color() },
+  /** Seen from above: nearness of a kerb and height of the houses, their colour, and the square covered. See streetMap.ts. */
+  uReliefMap: { value: blank as THREE.Texture },
+  uHouseMap: { value: blank as THREE.Texture },
+  uStreetArea: { value: new THREE.Vector3(0, 0, 1) },
   /** Wind towards x and z and its strength, m/s; the last number only grows, and sets the swaying. */
   uWind: { value: new THREE.Vector4(0, 0, 3, 0) },
   /** Street lighting seen from above, and the square it covers: x, z, size. */
@@ -48,7 +57,9 @@ interface Patch {
   body?: string;
   /** How much water darkens and smooths it, 0 … 1, and whether puddles form on it. */
   wet?: number;
-  pools?: boolean;
+  pools?: Pools;
+  /** Drawn over the ground: leaves the mirror mask alone. */
+  over?: boolean;
   /** Changes `material` before the lights. */
   coat?: string;
 }
@@ -78,16 +89,16 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWorld;
-        uniform float uNight; uniform float uTime; uniform sampler2D uLampMap; uniform vec3 uLampArea; uniform vec3 uEmit[12]; uniform vec3 uWet;
+        uniform float uNight; uniform float uTime; uniform sampler2D uLampMap; uniform vec3 uLampArea; uniform vec3 uEmit[12]; uniform vec3 uWet; uniform float uMirror;
         ${maps}
-        float pRough, pMetal, pAO, pFilm, pMirror; vec3 pGlow, pNormal;
+        float pRough, pMetal, pAO, pFilm, pMirror, pSheen; vec3 pGlow, pNormal;
         float h1(vec2 p) { vec3 a = fract(vec3(p.xyx) * .1031); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
-        ${p.pools ? RIPPLES : ''}
+        ${p.pools ? RIPPLES + WATER : ''}
         ${p.head ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        pRough = roughness; pMetal = metalness; pAO = 1.0; pFilm = pMirror = 0.0; pGlow = vec3(0.0); pNormal = vec3(0.0);
+        pRough = roughness; pMetal = metalness; pAO = 1.0; pFilm = pMirror = 0.0; pSheen = 1.0; pGlow = vec3(0.0); pNormal = vec3(0.0);
         ${p.body ?? ''}
-        ${p.wet ? soak(p.wet, !!p.pools) : ''}`)
+        ${p.wet ? soak(p.wet, p.pools) : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = pRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = pMetal;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
@@ -96,11 +107,11 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
         if (dot(pNormal, pNormal) > 0.1) normal = normalize((viewMatrix * vec4(pNormal, 0.0)).xyz);`)
       // How much the ground mirrors, for the last pass of the picture: see picture.ts.
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-        ${p.pools ? 'gl_FragColor.a = 1.0 - pMirror;' : ''}`)
+        ${p.pools && !p.over ? 'gl_FragColor.a = 1.0 - pMirror * uMirror;' : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += pGlow;`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.indirectDiffuse *= pAO; reflectedLight.indirectSpecular *= pAO;
+        reflectedLight.indirectDiffuse *= pAO; reflectedLight.indirectSpecular *= pAO * pSheen;
         {
           vec3 nW = inverseTransformDirection(normal, viewMatrix);
           vec2 at = (vWorld.xz - uLampArea.xy) / uLampArea.z + 0.5;
@@ -131,27 +142,104 @@ const RIPPLES = /* glsl */ `
     return n;
   }
 `;
+type Pools = 'road' | 'pavement';
+/** Standing water: where it gathers, and the street it mirrors. Needs RIPPLES. */
+const WATER = /* glsl */ `
+  uniform sampler2D uReliefMap, uHouseMap; uniform vec3 uStreetArea, uSkyLow, uSkyTop; uniform vec4 uWind;
+  float pGrain;
+  vec2 street(vec2 p) { return (p - uStreetArea.xy) / uStreetArea.z + 0.5; }
+  /** Houses and sky as the water at p shows them, looking along r. */
+  vec3 mirrored(vec3 p, vec3 r) {
+    vec3 sky = mix(uSkyLow, uSkyTop, sqrt(clamp(r.y, 0.0, 1.0)));
+    float t = 0.5, leap = 0.8, last = 0.0;
+    for (int i = 0; i < 13; i++) {
+      float tall = texture2D(uReliefMap, street(p.xz + r.xz * t)).g * 45.0;
+      if (p.y + r.y * t < tall) {
+        // Closer to where the wall stands
+        for (int k = 0; k < 3; k++) { float m = (last + t) * 0.5; if (p.y + r.y * m < texture2D(uReliefMap, street(p.xz + r.xz * m)).g * 45.0) t = m; else last = m; }
+        vec3 q = p + r * t, paint = texture2D(uHouseMap, street(q.xz + normalize(r.xz + 1e-4) * 0.4)).rgb;
+        paint *= paint;
+        float up_ = fract((q.y - 3.9) / 2.8), along_ = fract((q.x + q.z) / 3.1);
+        float pane = smoothstep(0.3, 0.38, up_) * smoothstep(0.84, 0.76, up_) * smoothstep(0.24, 0.32, along_) * smoothstep(0.78, 0.7, along_);
+        vec3 lamp = texture2D(uLampMap, (q.xz - uLampArea.xy) / uLampArea.z + 0.5).rgb;
+        vec3 wall = paint * (uSkyLow * 0.75 + lamp * lamp * 2.2 * uNight * exp(-max(0.0, q.y - 7.5) * 0.3));
+        vec3 glass = uSkyLow * 0.12 + vec3(1.0, 0.68, 0.36) * 0.5 * uNight * step(0.55, h1(floor(vec2((q.x + q.z) / 3.1, (q.y - 3.9) / 2.8))));
+        return mix(wall, glass, pane * 0.85);
+      }
+      last = t; t += leap; leap *= 1.27;
+    }
+    return sky;
+  }
+  /** The same through a mere film of water: too blurred for more than a few looks at the houses. */
+  vec3 gleam(vec3 p, vec3 r) {
+    vec3 sky = mix(uSkyLow, uSkyTop, sqrt(r.y)), c = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+      float t = 4.0 + 4.5 * float(i);
+      vec2 q = street(p.xz + r.xz * t);
+      float tall = texture2D(uReliefMap, q).g * 45.0;
+      vec3 paint = texture2D(uHouseMap, q).rgb;
+      c += mix(sky, paint * paint * uSkyLow * 0.6, smoothstep(-5.0, 8.0, tall - r.y * t) * step(0.5, tall));
+    }
+    return c / 3.0;
+  }
+  /** Depth of the water: it runs to the gutters, and stays where the ground has sunk. */
+  float basin(vec2 p, float far_, bool road) {
+    float fine = smoothstep(45.0, 12.0, far_), big = soft(p * 0.11 + 3.0), mid = soft(p * 0.37), small = soft(p * 1.3 + 7.0);
+    float ragged = (soft(p * 4.7) - 0.5) * 0.16 * fine;
+    if (road) {
+      float gutter = texture2D(uReliefMap, street(p)).r;
+      float flow = gutter * gutter * (0.25 + 1.15 * big) + gutter * (mid - 0.5) * 0.35;
+      float hole = (big * 0.35 + mid * 0.4 + small * 0.25 - 0.56) * 2.6;
+      return max(flow, hole) + ragged + (0.56 - pGrain) * 1.3 * fine;
+    }
+    // Loose tiles sink one by one; water shows in the joints first.
+    float tile = (h1(floor(p / 0.2)) - 0.5) * 0.22 * fine;
+    return (big * 0.25 + mid * 0.4 + small * 0.35 - 0.6) * 2.5 + ragged * 0.6 + tile + (0.5 - pGrain) * 0.5 * fine;
+  }
+`;
 /** Water darkens what it soaks, smooths what faces the sky, and gathers in the hollows. */
-const soak = (porous: number, pools: boolean) => /* glsl */ `
+const soak = (porous: number, pools?: Pools) => /* glsl */ `
   if (uWet.x > 0.0) {
     vec3 gN = inverseTransformDirection(normalize(vNormal), viewMatrix);
     float up_ = ${pools ? '1.0' : 'mix(0.35, 1.0, smoothstep(0.0, 0.7, gN.y))'}, film = uWet.x * up_ * ${porous.toFixed(2)};
     diffuseColor.rgb *= 1.0 - 0.55 * film;
-    pRough = mix(pRough, min(pRough, 0.34), film * ${pools ? '0.9' : '0.7'});
+    pRough = mix(pRough, min(pRough, 0.34), film * 0.7);
     pFilm = film * smoothstep(0.5, 0.9, gN.y) * 0.05;
     ${pools ? `{
-      float far_ = length(vWorld - cameraPosition);
-      float hollow = soft(vWorld.xz * 0.22) * 0.6 + soft(vWorld.zx * 0.71 + 9.0) * 0.3 + soft(vWorld.xz * 2.3) * 0.1;
-      float pool = smoothstep(0.0, 0.07, hollow - mix(0.78, 0.54, uWet.y)) * smoothstep(0.02, 0.2, uWet.y);
-      vec2 rip = far_ < 26.0 && uWet.z > 0.01 ? ripples(vWorld.xz) * 0.16 * smoothstep(26.0, 10.0, far_) : vec2(0.0);
-      pRough = mix(pRough, 0.05 + 0.1 * smoothstep(20.0, 80.0, far_), pool);
-      diffuseColor.rgb *= 1.0 - 0.45 * pool;
-      pNormal = normalize(mix(pNormal, vec3(rip.x, 1.0, rip.y), max(pool, film * 0.45)));
-      // Houses hide most of the sky that the water would mirror.
-      vec3 seen = reflect(normalize(vWorld - cameraPosition), pNormal);
-      pAO = mix(pAO, mix(0.4, 1.0, smoothstep(0.12, 0.6, seen.y)), pool);
-      pFilm = max(pFilm, pool * 0.08);
-      pMirror = max(pool, film * 0.3);
+      vec3 eye = vWorld - cameraPosition;
+      float far_ = length(eye), depth = basin(vWorld.xz, far_, ${pools === 'road'}) - mix(1.05, 0.3, uWet.y);
+      float pool = smoothstep(0.0, 0.05 + far_ * 0.002, depth) * smoothstep(0.02, 0.15, uWet.y);
+      // The ground is soaked all around the water, and dries in patches.
+      float damp = max(smoothstep(-0.5, 0.0, depth), smoothstep(0.35, 0.75, uWet.x + soft(vWorld.xz * 0.5) * 0.3 - 0.15));
+      film *= damp;
+      diffuseColor.rgb *= mix(1.0, 0.72, smoothstep(-0.25, 0.0, depth) * uWet.x);
+      pRough = mix(pRough, 0.3 + 0.25 * soft(vWorld.xz * 0.9), film * 0.6);
+      pSheen = mix(1.0, 0.45, film);
+
+      vec2 rip = vec2(0.0);
+      if (pool > 0.0 && far_ < 30.0) {
+        float near_ = smoothstep(30.0, 8.0, far_);
+        if (uWet.z > 0.01) rip = ripples(vWorld.xz) * 0.13 * near_;
+        // Wind wrinkles the surface.
+        vec2 w = vWorld.xz * 5.0 - uWind.xy * uTime * 0.12;
+        rip += (vec2(soft(w), soft(w + 19.0)) - 0.5) * min(0.07, uWind.z * 0.004) * near_;
+      }
+      vec3 water = normalize(vec3(rip.x, 1.0, rip.y)), ray = normalize(eye), seen = reflect(ray, water);
+      seen.y = max(seen.y, 0.02);
+      float mirror = 0.035 + 0.965 * pow(1.0 - clamp(-dot(ray, water), 0.0, 1.0), 3.4);
+      pNormal = normalize(mix(pNormal, water, max(pool, film * 0.35)));
+      // Wet stones glisten towards the horizon.
+      pGlow += gleam(vWorld, normalize(seen)) * mirror * film * (1.0 - pool) * (0.25 + 0.6 * soft(vWorld.xz * 0.9)) * clamp(1.0 + (pGrain - 0.56) * 6.0, 0.3, 1.5) * 0.8;
+      if (pool > 0.01) {
+        pGlow += mirrored(vWorld, normalize(seen)) * mirror * pool;
+        // Murky water: the ground shows through where it is shallow.
+        float deep = smoothstep(0.0, 0.45, depth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 0.75, vec3(0.016, 0.015, 0.012), deep * 0.5), pool) * (1.0 - mirror * pool);
+      }
+      pRough = mix(pRough, 0.07, pool);
+      pSheen *= 1.0 - pool;
+      pFilm *= 1.0 - pool;
+      pMirror = max(pool, film * 0.35);
     }` : ''}
   }
 `;
@@ -386,13 +474,13 @@ export const materials = {
     key: 'glass', ...SURF_VERTEX, head: 'varying vec3 vSurf;', body: 'pRough = vSurf.x; pMetal = vSurf.y;',
   }),
   asphalt: patch(std({}), {
-    key: 'asphalt', wet: 1, pools: true, surfaces: ['asphalt'], head: GROUND,
+    key: 'asphalt', wet: 1, pools: 'road', surfaces: ['asphalt'], head: GROUND,
     body: `{ vec4 c, r; ground(c_asphalt, r_asphalt, ${METRES.asphalt.toFixed(1)}, c, r);
       float big = texture2D(r_asphalt, vWorld.xz / 83.0).b;
-      diffuseColor.rgb = c.rgb * (0.8 + 0.5 * big); pRough = c.a; pAO = r.a; pNormal = up(r, 1.3); }`,
+      diffuseColor.rgb = c.rgb * (0.8 + 0.5 * big); pRough = c.a; pAO = r.a; pGrain = r.b; pNormal = up(r, 1.3); }`,
   }),
   pavement: patch(std({}), {
-    key: 'pavement', wet: 0.9, pools: true, surfaces: ['pavement', 'plaster'], head: GROUND,
+    key: 'pavement', wet: 0.9, pools: 'pavement', surfaces: ['pavement', 'plaster'], head: GROUND,
     body: `{ vec2 uv = vWorld.xz / ${METRES.pavement.toFixed(1)};
       // Every owner lays their own pavement: the tint changes from house to house.
       vec2 lot = floor(vWorld.xz / vec2(8.7, 9.3)); float id = h1(lot), turn = h1(lot + 9.0);
@@ -400,7 +488,7 @@ export const materials = {
       vec3 tint = id < 0.3 ? vec3(0.95, 0.9, 0.78) : id < 0.55 ? vec3(0.78, 0.8, 0.82) : id < 0.8 ? vec3(1.05, 0.98, 0.86) : id < 0.9 ? vec3(0.9, 0.66, 0.54) : vec3(0.62);
       float big = texture2D(r_plaster, vWorld.xz / 27.0).b;
       diffuseColor.rgb = c.rgb * c.rgb * tint * (0.7 + 0.5 * big) * (0.93 + 0.14 * turn);
-      pRough = c.a; pAO = r.a; pNormal = up(r, 1.2); }`,
+      pRough = c.a; pAO = r.a; pGrain = r.b; pNormal = up(r, 1.2); }`,
   }),
   grass: patch(std({}), {
     key: 'grass', wet: 0.5, surfaces: ['grass'], head: GROUND,
@@ -413,9 +501,9 @@ export const materials = {
     body: '{ vec4 c, r; ground(c_asphalt, r_asphalt, 2.6, c, r); diffuseColor.rgb *= c.rgb * 7.5; pRough = 0.95; pAO = r.a; pNormal = up(r, 1.6); }',
   }),
   paint: patch(std({ vertexColors: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, transparent: true }), {
-    key: 'paint', wet: 0.7, surfaces: ['asphalt'],
+    key: 'paint', wet: 0.7, pools: 'road', over: true, surfaces: ['asphalt'],
     body: `{ vec4 r = texture2D(r_asphalt, vWorld.xz / 5.0); float worn = texture2D(r_asphalt, vWorld.xz / 19.0).b;
-      diffuseColor.a = clamp(smoothstep(0.12, 0.5, r.b + 0.55 - worn * 0.5) * 0.9 + 0.06, 0.0, 0.92); diffuseColor.rgb *= 0.72; }`,
+      diffuseColor.a = clamp(smoothstep(0.12, 0.5, r.b + 0.55 - worn * 0.5) * 0.9 + 0.06, 0.0, 0.92); diffuseColor.rgb *= 0.72; pGrain = r.b; pNormal = vec3(0.0, 1.0, 0.0); }`,
   }),
   trunk: patch(std({ color: 0x7d6c5a }), {
     key: 'trunk', wet: 0.8, surfaces: ['plaster'],

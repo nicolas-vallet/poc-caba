@@ -5,6 +5,7 @@ import type { MapIndex, RoadTuple, TileData } from '../map/types';
 import type { BusData } from '../vehicles/buses';
 import { CollisionWorld } from './collision';
 import { LampMap } from './lamps';
+import { StreetMap } from './streetMap';
 import { buildTile, disposeTile, KERB, type TileMesh } from './tileMesh';
 
 const LOAD = 520, DROP = 700, PARALLEL = 6;
@@ -23,11 +24,13 @@ export class City {
   private pending = new Set<string>();
   private queue: { key: string; i: number; j: number; data: TileData }[] = [];
   private lampMap = new LampMap();
+  private streetMap: StreetMap;
   /** Distance up to which tiles show balconies, full trees and grass. */
   detail = 60;
   private roadsIn = new Map<string, Road[]>();
 
   private constructor(readonly index: MapIndex, readonly net: RoadNetwork, readonly buses: BusData, private base: string) {
+    this.streetMap = new StreetMap(index.tile);
     this.known = new Set(index.tiles.map(([i, j]) => `${i}_${j}`));
     for (const r of net.roads) {
       const keys = new Set<string>();
@@ -38,7 +41,8 @@ export class City {
       }
       for (const k of keys) this.roadsIn.set(k, [...(this.roadsIn.get(k) ?? []), r]);
     }
-    const base0 = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: 0x5f5b54, roughness: 1 }));
+    // In small squares: with two huge triangles the depth is so coarse that it covers the streets from some angles.
+    const base0 = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000, 60, 60), new THREE.MeshStandardMaterial({ color: 0x5f5b54, roughness: 1, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
     base0.rotation.x = -Math.PI / 2;
     base0.position.y = -0.3;
     this.group.add(base0);
@@ -89,7 +93,7 @@ export class City {
       const mesh = buildTile(key, i, j, this.index.tile, data, this.net, roads, this.collision);
       this.group.add(mesh.group);
       this.tiles.set(key, { i, j, data, mesh });
-      this.lampMap.dirty = true;
+      this.lampMap.dirty = this.streetMap.dirty = true;
       this.onLoad(key, i, j, roads);
       for (const f of data.f ?? []) if (f[3] === 'light') this.onSignal(i * this.index.tile + f[0] / 100, j * this.index.tile + f[1] / 100);
     }
@@ -100,6 +104,7 @@ export class City {
     }
     const near = [...this.tiles.values()].filter((t) => this.distance(t.i, t.j, x, z) < 320);
     this.lampMap.update(x, z, near.flatMap((t) => t.mesh.lamps), near.flatMap((t) => t.mesh.shops));
+    this.streetMap.update(x, z, near);
     for (const [key, t] of this.tiles)
       if (this.distance(t.i, t.j, x, z) > DROP) {
         this.group.remove(t.mesh.group);

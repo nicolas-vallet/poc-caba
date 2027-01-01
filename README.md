@@ -30,7 +30,7 @@ Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent,
 
 Attendre à un arrêt fait venir un colectivo d'une des lignes qui le desservent. On y voyage assis, côté fenêtre ; la souris tourne la tête.
 
-Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuages, pluie, orage, puis pampero (vent froid du sud-ouest après l'orage) ou sudestada (vent du sud-est et longue pluie). La pluie mouille les rues, forme des flaques et réduit l'adhérence ; le vent penche les arbres et déporte surtout les deux-roues. Les éclairs sont supprimés si le système demande de réduire les animations.
+Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuages, pluie, orage, puis pampero (vent froid du sud-ouest après l'orage) ou sudestada (vent du sud-est et longue pluie). La pluie mouille les rues, forme des flaques (surtout dans les caniveaux, le long des trottoirs) et réduit l'adhérence ; le vent penche les arbres et déporte surtout les deux-roues. Les éclairs sont supprimés si le système demande de réduire les animations.
 
 La qualité d'image commence à « haute » et baisse d'elle-même si la machine ne suit pas, tant qu'on n'a pas choisi avec G.
 
@@ -72,7 +72,7 @@ src/vehicles/             caractéristiques, physique, modèles, dégâts, livr�
 src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```
 
-Aucune image n'est téléchargée : les textures (2048 × 2048) sont calculées par la carte graphique au démarrage (`src/world/forge.ts`). Tout l'éclairage public est peint dans une seule texture vue de dessus (`src/world/lamps.ts`), que chaque matière lit.
+Aucune image n'est téléchargée : les textures (2048 × 2048) sont calculées par la carte graphique au démarrage (`src/world/forge.ts`). Tout l'éclairage public est peint dans une seule texture vue de dessus (`src/world/lamps.ts`), que chaque matière lit. Une seconde vue de dessus (`src/world/streetMap.ts`) donne au sol la place des trottoirs et la hauteur des maisons, pour placer les flaques et leurs reflets.
 
 Seules les tuiles proches du joueur sont chargées : agrandir la zone n'alourdit pas le rendu.
 
