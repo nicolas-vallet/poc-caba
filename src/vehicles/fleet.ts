@@ -5,7 +5,7 @@ import type { City } from '../world/city';
 import { clearOfCrossings } from '../world/tileMesh';
 import { type Look, paintCount, parkedMesh, Rig, specOf } from './models';
 import { Damage, crumple, type Dent } from './damage';
-import { collideWalls, type Contact, type Controls, forward, gyration, resolve, type Solid, stepVehicle, touch, touchCircle, type VehicleState } from './physics';
+import { type Air, CALM, collideWalls, type Contact, type Controls, forward, gyration, resolve, type Solid, stepVehicle, touch, touchCircle, type VehicleState } from './physics';
 import { SPECS, type VehicleKind } from './specs';
 import type { Driver } from './traffic';
 
@@ -212,6 +212,8 @@ export class Fleet {
   /** Vehicles set in motion by a collision, until they come to rest. */
   private awake = new Set<Vehicle>();
   driven: Vehicle | null = null;
+  /** Set by the weather: wet roads and wind, for a vehicle at a speed in m/s. */
+  air: (speed: number) => Air = () => CALM;
 
   /**
    * One step of physics for everything around the player: the driven vehicle, those that were
@@ -223,13 +225,13 @@ export class Fleet {
     let felt = 0;
     if (me && controls) {
       const { x, z } = me;
-      stepVehicle(me, me.spec, controls, dt, me.damage);
+      stepVehicle(me, me.spec, controls, dt, me.damage, this.air(Math.abs(me.speed)));
       if (!this.city.ready(me.x, me.z) || !this.city.inside(me.x, me.z)) { me.x = x; me.z = z; me.vx = me.vz = me.spin = 0; }
     }
     for (const v of this.awake) {
       if (!this.all.has(v) || v === me) { this.awake.delete(v); continue; }
       if (v.driver && v.driver.stun <= 0) { this.awake.delete(v); continue; }
-      stepVehicle(v, v.spec, PARKED, dt);
+      stepVehicle(v, v.spec, PARKED, dt, undefined, { ...CALM, grip: this.air(0).grip });
       if (Math.hypot(v.vx, v.vz) < 0.05 && Math.abs(v.spin) < 0.05) { v.vx = v.vz = v.spin = 0; if (!v.driver) this.awake.delete(v); }
     }
     const moving = this.near.filter((v) => v === me || v.driver || this.awake.has(v));

@@ -16,21 +16,43 @@ export const SETTINGS: Record<Quality, Settings> = {
   haute: { ratio: 2, effects: true, occlusion: true, shadow: 4096, detail: 90, cars: 56, people: 160 },
 };
 
-/** Darkens creases and the foot of things from the depth of the picture. */
+/** Darkens creases and the foot of things from the depth of the picture, and mirrors the street in wet ground. */
 const OCCLUSION = {
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null as THREE.Texture | null }, uNear: { value: 0.2 }, uFar: { value: 900 },
     uProj: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(1, 1) },
+    /** The vertical as the camera sees it. */
+    uUp: { value: new THREE.Vector3(0, 1, 0) },
   },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: /* glsl */ `
     varying vec2 vUv; uniform sampler2D tDiffuse; uniform highp sampler2D tDepth;
-    uniform float uNear, uFar; uniform vec2 uProj, uSize;
+    uniform float uNear, uFar; uniform vec2 uProj, uSize; uniform vec3 uUp;
     float depth(vec2 uv) { float d = texture2D(tDepth, uv).x; return uNear * uFar / (uFar - d * (uFar - uNear)); }
     vec3 place(vec2 uv) { float z = depth(uv); return vec3((uv * 2. - 1.) * uProj * z, -z); }
+    /** What a horizontal mirror at p shows: colour, and how sure we are of it. */
+    vec4 mirror(vec3 p, float wet, float dice) {
+      vec3 v = normalize(p), r = reflect(v, uUp);
+      // A mere film blurs upwards and downwards, a puddle hardly.
+      r = normalize(r + uUp * (dice - .5) * mix(.3, .03, wet));
+      float t = .15 + .1 * dice, step_ = .22 + length(p) * .012;
+      for (int i = 0; i < 26; i++) {
+        vec3 q = p + r * t; if (q.z > -uNear) break;
+        vec2 uv = q.xy / -q.z / uProj * .5 + .5;
+        if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) break;
+        float gap = -q.z - depth(uv);
+        if (gap > 0. && gap < step_ * 2.5 + .3) {
+          vec2 e = smoothstep(vec2(0.), vec2(.08), uv) * smoothstep(vec2(0.), vec2(.08), 1. - uv);
+          return vec4(min(texture2D(tDiffuse, uv).rgb, vec3(6.)), e.x * e.y);
+        }
+        t += step_; step_ *= 1.17;
+      }
+      return vec4(0.);
+    }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
-      float z = depth(vUv), ao = 0.;
+      float z = depth(vUv), ao = 0., wet = clamp(1. - c.a, 0., 1.);
+      c.a = 1.;
       if (z < 90.) {
         vec3 p = place(vUv), n = normalize(cross(dFdx(p), dFdy(p)));
         float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.283;
@@ -43,6 +65,13 @@ const OCCLUSION = {
         }
         ao = 1. - clamp(ao / 12. * 2.1, 0., .75) * smoothstep(90., 50., z);
         c.rgb *= mix(ao, 1., smoothstep(1.2, 3., max(c.r, max(c.g, c.b))));
+      }
+      if (wet > .02 && z < 120.) {
+        vec3 p = place(vUv);
+        float dice = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+        vec4 m = mirror(p, smoothstep(.3, .9, wet), dice);
+        float slant = 1. - max(0., dot(-normalize(p), uUp));
+        c.rgb = mix(c.rgb, m.rgb, m.a * wet * (.1 + .75 * slant * slant * slant) * smoothstep(120., 60., z));
       }
       gl_FragColor = c;
     }`,
@@ -128,6 +157,8 @@ export class Picture {
       u.tDepth.value = this.composer.readBuffer.depthTexture;
       u.uNear.value = this.camera.near;
       u.uFar.value = this.camera.far;
+      this.camera.updateMatrixWorld();
+      u.uUp.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse);
       u.uProj.value.set(h * this.camera.aspect, h);
     }
     this.composer.render(dt);

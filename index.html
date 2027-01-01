@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>GTA CABA : Almagro</title>
-<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in third person or drive a car, taxi, bicycle, motorbike, truck or bus, with a minimap, a full map and a day and night cycle. GTA-like, city explorer.">
+<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in third person or drive a car, taxi, bicycle, motorbike, truck or bus, with a minimap, a full map, a day and night cycle and changing weather (rain, storms, wind). Work as a taxi driver: pick up clients who hail, follow the route, get paid by the real Buenos Aires meter fares. GTA-like, city explorer.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
@@ -13,6 +13,7 @@
 <div id="hud" hidden>
   <div id="where"><strong id="street"></strong><span id="hood"></span></div>
   <div id="clock"></div>
+  <div id="sky"><span id="weather"></span><span id="wind"></span></div>
   <canvas id="mini" width="300" height="300" aria-label="Mini-carte"></canvas>
   <div id="ride" hidden><div id="dial"><strong id="speed">0</strong><span>km/h</span></div><em id="kind"></em><meter id="wear" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="État du véhicule"></meter></div>
   <div id="taxi" hidden>
@@ -50,6 +51,7 @@
     <div><dt><kbd>M</kbd></dt><dd>plan du quartier</dd></div>
     <div><dt><kbd>L</kbd></dt><dd>au volant d'un taxi, libre ou hors service</dd></div>
     <div><dt><kbd>T</kbd></dt><dd>avancer l'heure</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>changer le temps qu'il fait</dd></div>
     <div><dt><kbd>G</kbd></dt><dd>qualité d'image</dd></div>
   </dl>
   <small>Données © contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, Google Open Buildings, Microsoft, <a href="https://data.buenosaires.gob.ar">Buenos Aires Data</a></small>

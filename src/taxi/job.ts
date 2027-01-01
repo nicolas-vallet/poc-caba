@@ -42,6 +42,7 @@ export class TaxiJob {
   private timer = 0;
   private look = 0;
   private still = 0;
+  private shaken = 0;
   private corners: { name: string; x: number; z: number }[] = [];
 
   constructor(private graph: StreetGraph, private net: RoadNetwork, private people: People, private vehicles: () => Iterable<Vehicle>,
@@ -84,7 +85,8 @@ export class TaxiJob {
 
   /** A shock felt in the taxi, m/s. */
   shock(dv: number): void {
-    if (this.stage !== 'ride' || dv < 1) return;
+    if (this.stage !== 'ride' || dv < 1 || this.shaken > 0) return;
+    this.shaken = 1; // one blow is felt once, however many contacts it is made of
     this.mood -= Math.min(0.6, dv * 0.07);
     if (this.mood > 0) this.onSay('¡Cuidado! Le client s\'inquiète', 2500);
   }
@@ -95,6 +97,7 @@ export class TaxiJob {
     const speed = Math.hypot(v.vx, v.vz);
     if (v.damage.health <= 0 && this.busy) { this.alight(); this.onSay('Taxi en panne : le client descend sans payer', 5000); this.reset(); return; }
     this.look -= dt;
+    this.shaken -= dt;
     if (this.stage === 'free') this.wait(v, speed);
     else if (this.stage === 'boarding') this.board(v, speed, dt, hour);
     else this.carry(v, speed, dt, hour);

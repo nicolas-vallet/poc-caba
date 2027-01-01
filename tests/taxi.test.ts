@@ -87,7 +87,13 @@ describe('a taxi driver at work', () => {
   it('loses the fare by driving into things or by walking away', () => {
     const a = shift();
     a.pickUp();
-    for (let i = 0; i < 4; i++) a.job.shock(9);
+    a.job.shock(9);
+    a.job.shock(9);
+    expect(a.job.mood).toBeCloseTo(0.4);
+    a.taxi.speed = 3;
+    a.run(1.2);
+    a.job.shock(9);
+    a.taxi.speed = 0;
     a.run(3);
     expect([a.job.stage, a.job.cash, a.said.at(-1)]).toEqual(['free', 0, 'Le client descend sans payer']);
     const b = shift(), { w } = b.pickUp();

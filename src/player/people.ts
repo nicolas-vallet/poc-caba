@@ -4,6 +4,8 @@ import { resolve, type Solid, touchCircle } from '../vehicles/physics';
 import { along, type Edge, progress, type StreetGraph } from '../vehicles/graph';
 import type { Obstacle } from '../vehicles/traffic';
 import { materials } from '../world/materials';
+import { disc, finish, STEEL, tube } from '../vehicles/shapes';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { crowdGeometry } from './body';
 
 const FAR = 95, DROP = 125, FALL = 4.5;
@@ -20,12 +22,34 @@ export interface Walker {
   edge: Edge; s: number; side: number; out: number; rest: number; down: number; push: [number, number]; flee: number;
   tint: number[];
   task: Task | null;
+  /** Colour of the umbrella, or -1 for those who forgot it, and how far it is open. */
+  brolly: number; open: number;
+}
+
+const BROLLIES = [0x14161a, 0x14161a, 0x14161a, 0x1d2c4a, 0x7a1620, 0x2c4a36, 0xb8912c, 0x8f8f93];
+
+/** An open umbrella in the right hand, for somebody who faces +x. */
+function umbrella(): THREE.BufferGeometry {
+  const top = 2.13, x = 0.14, z = 0.14, parts = [tube([0.24, 1.06, 0.22], [x, top, z], 0.009, 0x8a8d90, STEEL), disc(0.24, 1.08, 0.22, 0.02, 0.05, 0x1a1210)];
+  for (const inside of [false, true]) {
+    const g = new THREE.SphereGeometry(0.72, 8, 3, 0, Math.PI * 2, 0, 0.78).scale(1, 0.85, 1).translate(x, top - 0.6, z);
+    if (inside) {
+      const i = g.index!, n = g.attributes.normal;
+      for (let k = 0; k < i.count; k += 3) { const a = i.getX(k); i.setX(k, i.getX(k + 1)); i.setX(k + 1, a); }
+      for (let k = 0; k < n.count; k++) n.setXYZ(k, -n.getX(k), -n.getY(k), -n.getZ(k));
+    }
+    parts.push(finish(g, 0xffffff, [0.5, 0, 0]));
+  }
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
 /** Pedestrians on the pavements: one draw call for each of two figures, moved in the shader. */
 export class People {
   readonly group = new THREE.Group();
   target = 110;
+  /** 0 dry … 1 downpour: umbrellas open, the others hurry, and fewer go out. */
+  rain = 0;
+  private brollies: THREE.InstancedMesh;
   private walkers: Walker[][] = [[], []];
   private meshes: THREE.InstancedMesh[];
   private gait: THREE.InstancedBufferAttribute[] = [];
@@ -52,6 +76,11 @@ export class People {
       this.group.add(m);
       return m;
     });
+    this.brollies = new THREE.InstancedMesh(umbrella(), materials.solid, People.MAX * 2);
+    this.brollies.frustumCulled = false;
+    this.brollies.castShadow = true;
+    this.brollies.count = 0;
+    this.group.add(this.brollies);
   }
 
   height: (x: number, z: number) => number = () => 0.15;
@@ -73,6 +102,7 @@ export class People {
         edge: e, s, side, out, rest: this.random() < 0.1 ? 20 + this.random() * 60 : 0, down: 0, push: [0, 0], flee: 0,
         tint: [pick(TOPS), pick(BOTTOMS), pick(SKINS), pick(HAIRS)],
         task: null,
+        brolly: this.random() < 0.62 ? pick(BROLLIES) : -1, open: this.rain > 0.1 ? 1 : 0,
       });
       return;
     }
@@ -201,13 +231,25 @@ export class People {
     if (Math.hypot(x - this.was.x, z - this.was.z) > 60) this.started = false;
     this.was = { x, z };
     this.apart();
+    let shown = 0;
     this.walkers.forEach((list, kind) => {
-      for (let n = 0; list.length < Math.min(People.MAX, this.target / 2) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
+      for (let n = 0; list.length < Math.min(People.MAX, this.target / 2) * (1 - 0.45 * this.rain) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
       for (let i = list.length - 1; i >= 0; i--) if (Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);
       for (const w of list) this.step(w, dt, player, fast);
       this.draw(kind, list);
+      for (const w of list) if (w.open > 0.02 && w.down <= 0) this.cover(shown++, w);
     });
+    this.brollies.count = shown;
+    this.brollies.instanceMatrix.needsUpdate = true;
+    if (this.brollies.instanceColor) this.brollies.instanceColor.needsUpdate = true;
     this.started = true;
+  }
+
+  private cover(i: number, w: Walker): void {
+    const m = new THREE.Matrix4(), k = w.tall, o = w.open;
+    m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z), w.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -w.heading), new THREE.Vector3(k * o, k, k * o));
+    this.brollies.setMatrixAt(i, m);
+    this.brollies.setColorAt(i, new THREE.Color(w.brolly));
   }
 
   /** Walkers do not walk through each other either. */
@@ -237,7 +279,11 @@ export class People {
       if (wall) { w.x += wall[0]; w.z += wall[1]; w.push = [0, 0]; }
       return;
     }
-    let want = w.rest > 0 ? 0 : w.pace;
+    const wetted = this.rain > 0.1;
+    if (w.brolly >= 0) w.open = Math.min(1, Math.max(0, w.open + (wetted ? dt : -dt) * 1.5));
+    // Without an umbrella nobody lingers under the rain.
+    const pace = w.pace * (wetted ? (w.brolly < 0 ? 1.9 : 1.15) : 1);
+    let want = w.rest > 0 && !(wetted && w.brolly < 0) ? 0 : pace;
     w.rest -= dt;
     w.flee -= dt;
     for (const v of fast) {
@@ -262,7 +308,7 @@ export class People {
     else {
       if (w.s >= w.edge.length - this.margin(w.edge, 1)) this.turn(w);
       const t = along(w.edge.pts, w.s, w.side * (w.edge.road.width / 2 + w.out)), d = Math.hypot(t.x - w.x, t.z - w.z);
-      if (d < 1.4) w.s += w.pace * dt * 1.6;
+      if (d < 1.4) w.s += pace * dt * 1.6;
       if (want) {
         const a = Math.atan2(t.z - w.z, t.x - w.x) - w.heading;
         if (d > 0.3) w.heading += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 5);
@@ -290,7 +336,7 @@ export class People {
     const mesh = this.meshes[kind], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
     list.forEach((w, i) => {
       mesh.setMatrixAt(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z), w.z), q.setFromAxisAngle(up, -w.heading), one));
-      this.gait[kind].setXYZW(i, w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : w.task?.hail && w.task.there ? -1 : 0, w.tall);
+      this.gait[kind].setXYZW(i, w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : w.task?.hail && w.task.there ? -1 : 0, w.tall + (w.open > 0.02 && w.down <= 0 ? 5 : 0));
       this.tints[kind].forEach((a, k) => { c.setHex(w.tint[k]); a.setXYZ(i, c.r, c.g, c.b); });
     });
     mesh.count = list.length;

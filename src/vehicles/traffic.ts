@@ -64,6 +64,8 @@ export class Traffic {
   buses = 9;
   /** The vehicle that carries the player: never taken off the streets. */
   keep: Vehicle | null = null;
+  /** 1 on a dry road, less in the rain: slower, and further apart. */
+  pace = 1;
   private beams: THREE.InstancedMesh;
   private owner = new Map<number, { v: Vehicle; until: number }>();
   /** Who goes first when two vehicles meet. */
@@ -235,7 +237,7 @@ export class Traffic {
     d.s = progress(d.edge.pts, v.x, v.z);
     const half = v.spec.length / 2, left = d.edge.length - d.s, node = this.graph.nodes[d.edge.to];
     const cls = d.edge.road.cls;
-    let want = (cls === 'residential' || cls === 'living_street' ? 8.3 : 13) * d.temper * (v.kind === 'auto' || v.kind === 'taxi' ? 1 : 0.8);
+    let want = (cls === 'residential' || cls === 'living_street' ? 8.3 : 13) * d.temper * (v.kind === 'auto' || v.kind === 'taxi' ? 1 : 0.8) * this.pace;
 
     // Slow down for the bend that comes.
     const a = along(d.edge.pts, d.s, 0).angle, b = d.next ? along(d.next.pts, 0, 0).angle : a;
@@ -303,7 +305,7 @@ export class Traffic {
         for (const t of [0.6, 1.2]) look(o.x + Math.cos(o.heading) * o.speed * t, o.z + Math.sin(o.heading) * o.speed * t, reach, wide + 0.2);
     }
     for (const p of people) look(p.x, p.z, p.r, p.r + 0.35);
-    if (gap < 34) want = Math.min(want, Math.sqrt(2 * 3.4 * Math.max(0, gap - 2.1)));
+    if (gap < 34) want = Math.min(want, Math.sqrt(2 * 3.4 * this.pace ** 2 * Math.max(0, gap - 2.1)));
     const blocked = gap < 3 && !hold && !d.hold && !d.arrived && !d.bus?.open;
     d.waited = v.speed < 0.3 && !d.hold && !d.arrived ? d.waited + dt : 0;
     // Face to face with something that does not move: back off and try again. Not everybody at once.

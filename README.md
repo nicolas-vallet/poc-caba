@@ -20,7 +20,9 @@ npm run build    # site statique dans dist/
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
+| L | au volant d'un taxi : libre ou hors service |
 | T | avancer l'heure de 2 h |
+| C | changer le temps qu'il fait |
 | G | qualité d'image : basse, moyenne, haute |
 
 Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés ou en circulation se conduisent aussi.
@@ -28,6 +30,21 @@ Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo. Un de chaqu
 Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
 
 Attendre à un arrêt fait venir un colectivo d'une des lignes qui le desservent. On y voyage assis, côté fenêtre ; la souris tourne la tête.
+
+Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuages, pluie, orage, puis pampero (vent froid du sud-ouest après l'orage) ou sudestada (vent du sud-est et longue pluie). La pluie mouille les rues, forme des flaques et réduit l'adhérence ; le vent penche les arbres et déporte surtout les deux-roues. Les éclairs sont supprimés si le système demande de réduire les animations.
+
+## Chauffeur de taxi
+
+Au volant d'un taxi, des passants au bord du trottoir lèvent le bras (flèche jaune, point jaune sur la mini-carte). S'arrêter près de l'un d'eux le fait monter ; il donne un carrefour ou un lieu réel du quartier, et le chemin qui respecte les sens uniques se dessine sur les cartes. S'arrêter dans le cercle jaune fait payer la course. Les chocs et les longs détours usent la patience du client : à bout, il descend sans payer. La caisse est gardée dans le navigateur.
+
+Le taximètre applique le tarif officiel (décret 373/26 de la Ville), dans `src/taxi/fare.ts` :
+
+| | Jour (6 h à 22 h) | Nuit (22 h à 6 h) |
+| --- | --- | --- |
+| Depuis le 1/11/2026 | ficha $ 255, prise en charge $ 2.550 | ficha $ 306, prise en charge $ 3.060 |
+| À partir du 1/2/2027 | ficha $ 310, prise en charge $ 3.100 | ficha $ 372, prise en charge $ 3.720 |
+
+La prise en charge (bajada de bandera) vaut 10 fichas, puis une ficha s'ajoute tous les 200 m ou par minute d'attente. Le barème se choisit d'après la date réelle, le jour ou la nuit d'après l'heure du jeu. Montants relevés dans la presse ([NotiTaxi](https://notitaxi.com/tarifa-del-taxi-en-caba-2026/), [iProfesional](https://www.iprofesional.com/negocios/464236-ciudad-prepara-fuerte-suba-en-taxis-de-cuanto-sera-bajada-de-bandera-y-ficha)) ; le [décret](https://boletinoficial.buenosaires.gob.ar/normativaba/norma/885043) confirme les dates, ses annexes chiffrées n'ont pas été lues. **Suppositions** : l'attente se compte sous 12 km/h, et chaque ficha suit l'heure à laquelle elle tombe. Le supplément pour bagages n'existe pas dans le jeu.
 
 La qualité d'image commence à « haute » et baisse d'elle-même si la machine ne suit pas, tant qu'on n'a pas choisi avec G.
 
@@ -50,7 +67,10 @@ La qualité d'image commence à « haute » et baisse d'elle-même si la machine
 | Lampadaires | Position **inventée** ; lumière blanche, comme les LED de la Ville |
 | Modèles de véhicules | **Inventés**, sans marque ; cotes et masses plausibles |
 | Autres véhicules et passants | **Inventés** ; ils suivent les vrais sens uniques et les feux cartographiés, dont les durées sont inventées |
+| Clients de taxi | **Inventés** ; destinations réelles (carrefours, stations de subte, grands lieux du quartier), tarif officiel |
 | Textures, dessin des façades, vitrines, balcons | **Inventés** (générés par le jeu, pas de photos) |
+| Températures | Normales de janvier de l'Observatorio Central (1991-2020) : 20,2 °C au plus bas, 30,1 °C au plus haut ; l'effet de chaque temps est **inventé** |
+| Météo | Types de temps et origine des vents réels ; durée, force et fréquence **inventées** (il pleut bien plus souvent que dans la réalité) |
 | Relief (sol plat), tranchée du Sarmiento (voies au niveau du sol) | **Simplifiés** |
 
 ## Organisation
@@ -62,8 +82,9 @@ tools/extract_buses.py    tire des horaires officiels les lignes qui traversent 
 tools/build_map.py        en fait des tuiles de 250 m dans public/map/
 tools/areas.json          zones : nom, emprise, point de départ
 src/map/                  format des tuiles, projection, réseau de rues
-src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, image finale
+src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, météo, image finale
 src/vehicles/             caractéristiques, physique, modèles, dégâts, livrées, lignes de bus, circulation
+src/taxi/                 tarif officiel, courses, taximètre à l'écran
 src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```
 
