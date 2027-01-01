@@ -13,6 +13,7 @@ import { type BusStop, BusNetwork } from './vehicles/buses';
 import { BUS, destination } from './vehicles/models';
 import { touchCircle } from './vehicles/physics';
 import { StreetGraph } from './vehicles/graph';
+import { Horns } from './vehicles/horn';
 import { Ambulances } from './vehicles/ambulances';
 import { Traffic } from './vehicles/traffic';
 import { City } from './world/city';
@@ -45,6 +46,8 @@ async function start(): Promise<void> {
   const traffic = new Traffic(graph, fleet, Math.random, network);
   const ambulances = new Ambulances(graph, fleet, traffic, city.index.hospitals);
   const effects = new Effects();
+  const horns = new Horns();
+  traffic.onHonk = (v, long) => { if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 140) horns.blow(v, long ? 0.8 : 0.28); };
   const { weather } = sky, falling = new Precipitation((x, z) => city.height(x, z));
   fleet.air = (speed) => ({ grip: weather.grip(speed), windX: weather.windX, windZ: weather.windZ });
   fleet.keepClear = (x, z) => network.stops.some((s) => Math.abs(s.x - x) < 15 && Math.abs(s.z - z) < 15 && Math.hypot(s.x - x, s.z - z) < 15);
@@ -93,7 +96,7 @@ async function start(): Promise<void> {
     job.drive(v.kind === 'taxi' ? v : null);
     player.figure.group.visible = false;
     if (v.spec.leans) rig.seat(rider.group);
-    if (v.kind === 'ambulancia') say('H : allumer ou éteindre le gyrophare', performance.now(), 5000);
+    if (v.kind === 'ambulancia') say('B : allumer ou éteindre le gyrophare', performance.now(), 5000);
   };
   /** Takes a seat; somebody else drives. */
   const board = (v: Vehicle) => {
@@ -194,6 +197,7 @@ async function start(): Promise<void> {
   });
   $('play').addEventListener('click', () => {
     playing = true;
+    horns.start();
     $('start').hidden = true;
     $('hud').hidden = false;
     ($('play') as HTMLButtonElement).blur();
@@ -287,7 +291,7 @@ async function start(): Promise<void> {
         picture.set(QUALITIES[(QUALITIES.indexOf(picture.quality) + 1) % QUALITIES.length]);
         say(`Qualité d'image : ${picture.quality}`, now);
       }
-      if (riding?.kind === 'ambulancia' && !seat && input.hit('KeyH')) riding.siren = !riding.siren;
+      if (riding?.kind === 'ambulancia' && !seat && input.hit('KeyB')) riding.siren = !riding.siren;
       if (input.hit('KeyF') && player.down <= 0) {
         if (!riding) {
           const bus2 = openBus(), v = bus2 ?? fleet.nearest(player.x, player.z, 2.4);
@@ -317,6 +321,10 @@ async function start(): Promise<void> {
       }
       if (!seat && !city.inside(at.x + Math.cos(at.heading) * 6, at.z + Math.sin(at.heading) * 6)) say('Limite de la zone : la suite de la ville viendra plus tard', now);
     }
+    // The horn sounds as long as the key is down; those in front hurry.
+    const horn = playing && !planOpen && riding && !seat && player.health > 0 && (input.held('KeyH') || input.hit('KeyH')) ? riding : null;
+    horns.hold(horn);
+    if (horn) traffic.honk(horn);
     input.endFrame();
     if (!planOpen) traces(dt);
     if (player.health <= 0 && !faint) faint = now + 2200;
@@ -417,6 +425,7 @@ async function start(): Promise<void> {
     effects.wind.z = weather.windZ;
     falling.update(planOpen ? 0 : dt, weather, sky.day, sky.flash, camera, renderer.domElement.height, riding);
     effects.update(dt, renderer.domElement.height);
+    horns.update(camera);
     picture.render(dt);
   };
 
@@ -427,7 +436,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, ambulances, people, graph, network, effects, picture, weather, camera, player, board, get seat() { return seat; }, job, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, ambulances, people, graph, network, effects, picture, weather, camera, player, board, get seat() { return seat; }, job, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

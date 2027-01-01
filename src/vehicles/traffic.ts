@@ -10,6 +10,10 @@ import { paintCount } from './models';
 import type { VehicleKind } from './specs';
 
 const NEAR = 75, FAR = 210, DROP = 260;
+/** How far ahead a horn is obeyed, m. */
+const EARSHOT = 32;
+/** Speed limits of the City, which nobody exceeds because of a horn: avenues, streets, m/s. */
+const LIMIT = [60 / 3.6, 40 / 3.6];
 
 /** What a moving vehicle is up to. */
 export interface Driver {
@@ -35,6 +39,17 @@ export interface Driver {
   arrived: boolean;
   /** Someone is getting in or out: stay put. */
   hold: boolean;
+  /** Seconds left of hurry, after a horn behind. */
+  urge: number;
+  /** What keeps it from moving on: a light, a full street beyond the crossing, or what stands in front. */
+  stop: 'light' | 'exit' | 'ahead' | null;
+  /** The vehicle in front of it, when that is what stops it. */
+  ahead: Vehicle | null;
+  /** Seconds before it may use its horn again, and how often it did without result. */
+  hush: number;
+  honks: number;
+  /** Seconds before it may change lanes again. */
+  settled: number;
 }
 
 /** A bus at work: its route, the next stop, and how long it still waits there. */
@@ -59,6 +74,14 @@ export function laneOffset(e: Edge, bus: boolean, pick: number): number {
   return w / 2 - step * (k + 0.5) - (k === 0 ? 0.1 : 0);
 }
 
+/** Lanes that go the same way as the street is travelled, from the right-hand kerb. */
+function lanesOf(e: Edge): number[] {
+  const { width: w, oneway, cls } = e.road;
+  if (cls === 'residential' || cls === 'living_street') return [];
+  const lanes = Math.max(oneway === 0 ? 2 : 1, Math.round(w / 3.3)), mine = oneway === 0 ? Math.floor(lanes / 2) : lanes;
+  return Array.from({ length: mine }, (_, k) => laneOffset(e, false, (k + 0.5) / mine));
+}
+
 export class Traffic {
   readonly group = new THREE.Group();
   readonly cars: Vehicle[] = [];
@@ -73,6 +96,12 @@ export class Traffic {
   private owner = new Map<number, { v: Vehicle; until: number }>();
   /** Who goes first when two vehicles meet. */
   private rank = new Map<Vehicle, number>();
+  /** Who is in each street. */
+  private inside = new Map<Edge, Vehicle[]>();
+  /** Somebody sounds the horn; `long` for an angry one. */
+  onHonk: (v: Vehicle, long: boolean) => void = () => {};
+  /** When the last horns of the drivers were heard. */
+  private heard: number[] = [];
   private clock = 0;
   private started = false;
   private was = { x: 0, z: 0 };
@@ -129,6 +158,7 @@ export class Traffic {
     const d: Driver = v.driver = {
       edge, next, s, lane, nextLane: 0, waited: 0, stun: 0, back: 0, astray: false, temper: 0.85 + this.random() * 0.3,
       plan: null, leg: 0, bus: null, goal: null, arrived: false, hold: false,
+      urge: 0, stop: null, ahead: null, hush: 2 + this.random() * 4, honks: 0, settled: 0,
     };
     if (next) d.nextLane = laneOffset(next, v.kind === 'colectivo', this.random());
     if (!this.fleet.all.has(v)) { this.fleet.add(v); v.speed = 5; }
@@ -203,6 +233,71 @@ export class Traffic {
     d.nextLane = d.next ? laneOffset(d.next, false, this.random()) : 0;
   }
 
+  /**
+   * A horn: those in front, going the same way, hurry for a few seconds. They drive faster (never
+   * above the limit), follow closer, start sooner and pass what blocks their lane. They still stop
+   * at red lights and for people, and never enter a crossing they cannot leave.
+   */
+  honk(v: Vehicle, seconds = 4): void {
+    const c = Math.cos(v.heading), s = Math.sin(v.heading), reach = EARSHOT * (v.spec.mass > 5000 ? 1.3 : v.kind === 'bici' ? 0.35 : 1);
+    for (const o of this.cars) {
+      const dx = o.x - v.x, dz = o.z - v.z, f = dx * c + dz * s, l = Math.abs(-dx * s + dz * c);
+      if (o === v || !o.driver || f < 0 || f > reach || l > 2.5 + f * 0.25 || Math.cos(o.heading - v.heading) < 0.3) continue;
+      o.driver.urge = Math.max(o.driver.urge, seconds);
+    }
+  }
+
+  /** Does the queue in front of a driver wait for a good reason? Returns how long that queue is, 0 if patience is due. */
+  private complaint(v: Vehicle, time: number): number {
+    let d = v.driver!;
+    for (let n = 1; n < 9; n++) {
+      if (d.stop !== 'ahead') return 0;
+      const o = d.ahead;
+      if (!o) return n; // somebody on foot
+      if (o.driver) {
+        if (o.driver.hold || o.driver.arrived || o.driver.bus?.open || o.damage.health < 0.15) return n;
+        d = o.driver;
+        continue;
+      }
+      // The player, or an abandoned vehicle. At a red light it is right to wait.
+      const node = this.graph.nodes[d.edge.to];
+      return node.signal && signalState(time, signalGroup(along(d.edge.pts, d.s, 0).angle)) > 0 && d.edge.length - progress(d.edge.pts, o.x, o.z) < 45 ? 0 : n;
+    }
+    return 0; // a long queue: one more horn would not help
+  }
+
+  /** Drivers lose patience too, a few at a time. */
+  private grumble(v: Vehicle, d: Driver, dt: number, time: number): void {
+    d.hush -= dt;
+    if (v.speed > 2) d.honks = 0;
+    if (d.hush > 0 || d.honks > 2 || v.siren || d.waited < 3 * d.temper) return;
+    this.heard = this.heard.filter((t) => this.clock - t < 10);
+    if (this.heard.length > 3 || this.clock - (this.heard[this.heard.length - 1] ?? -9) < 1.3) { d.hush = 0.5 + this.random(); return; }
+    const n = this.complaint(v, time);
+    // Only the first ones behind the obstacle see what it is about.
+    if (!n || n > 2) { d.hush = 2; return; }
+    d.hush = 5 + this.random() * 7;
+    d.honks++;
+    this.heard.push(this.clock);
+    this.honk(v, 3);
+    this.onHonk(v, d.honks > 1);
+  }
+
+  /** Moves over when its lane is blocked and the next one is free. */
+  private pass(v: Vehicle, d: Driver, solid: Vehicle[]): boolean {
+    const lanes = lanesOf(d.edge), a = along(d.edge.pts, d.s, 0).angle, c = Math.cos(a), s = Math.sin(a);
+    const free = lanes.filter((l) => Math.abs(l - d.lane) > 1.5 && Math.abs(l - d.lane) < 4.6).find((l) => solid.every((o) => {
+      if (o === v) return true;
+      const dx = o.x - v.x, dz = o.z - v.z, f = dx * c + dz * s, side = -dx * s + dz * c - (l - d.lane), same = Math.abs(Math.cos(o.heading - a));
+      const long = (o.spec.length * same + o.spec.width * (1 - same) + v.spec.length) / 2, wide = (o.spec.width * same + o.spec.length * (1 - same) + v.spec.width) / 2;
+      return Math.abs(side) > wide + 0.3 || f > long + 9 || f < -long - 3 - Math.max(0, o.speed) * 2;
+    }));
+    if (free === undefined) return false;
+    d.lane = free;
+    d.settled = 6;
+    return true;
+  }
+
   private retire(v: Vehicle): void {
     v.driver = null;
     this.fleet.remove(v);
@@ -228,6 +323,8 @@ export class Traffic {
     const solid = [...this.fleet.all].filter((v) => Math.hypot(v.x - x, v.z - z) < DROP + 20);
     // Everybody gives way to a siren.
     this.rank = new Map(this.cars.map((v, i) => [v, v.siren ? i - 1000 : i]));
+    this.inside.clear();
+    for (const v of this.cars) { const e = v.driver!.edge, l = this.inside.get(e); if (l) l.push(v); else this.inside.set(e, [v]); }
     for (const v of this.cars) this.step(v, v.driver!, dt, time, solid, people);
     // Close to the player the physics takes care of contacts; further away this is enough.
     for (const v of this.cars)
@@ -248,9 +345,14 @@ export class Traffic {
     }
     if (v.damage.health < 0.15) { v.speed = 0; d.waited += dt; return; } // wrecked
     d.s = progress(d.edge.pts, v.x, v.z);
+    d.urge -= dt;
+    d.settled -= dt;
+    const hurry = d.urge > 0;
     const half = v.spec.length / 2, left = d.edge.length - d.s, node = this.graph.nodes[d.edge.to];
     const cls = d.edge.road.cls;
     let want = (cls === 'residential' || cls === 'living_street' ? 8.3 : 13) * d.temper * (v.siren ? 1.3 : v.kind === 'auto' || v.kind === 'taxi' ? 1 : 0.8) * this.pace;
+
+    if (hurry) want = Math.max(want, Math.min(want * 1.3, LIMIT[cls === 'residential' || cls === 'living_street' ? 1 : 0] * this.pace));
 
     // Slow down for the bend that comes.
     const a = along(d.edge.pts, d.s, 0).angle, b = d.next ? along(d.next.pts, 0, 0).angle : a;
@@ -271,7 +373,7 @@ export class Traffic {
         want = 0;
         kerb = 1;
         d.waited = 0;
-        if ((d.bus.dwell -= dt) <= 0) { d.bus.open = false; d.bus.call++; }
+        if ((d.bus.dwell -= hurry && v !== this.keep ? dt * 2 : dt) <= 0) { d.bus.open = false; d.bus.call++; }
       } else if (call?.leg === d.leg) {
         // The front door stops in front of the pole.
         const to = Math.max(6, call.s - half + 1.2) - d.s;
@@ -283,14 +385,21 @@ export class Traffic {
 
     // Lights, or the first to come at the other crossings.
     const line = left - node.half - 3.2 - half;
-    let hold = false;
+    let hold = false, full = false;
     if (node.out.length > 2 && line > -2.5) {
       if (node.signal) {
         const st = signalState(time, signalGroup(a));
         hold = st === 2 || (st === 1 && line > v.speed * 1.1);
-      } else if (line < 12) {
+      }
+      // Nobody enters a crossing without room to leave it: that is how a jam spreads.
+      if (!hold && d.next && line > -1 && line < 14) {
+        const room = v.spec.length + node.half + 2;
+        full = this.inside.get(d.next)?.some((o) => o !== v && o.speed < 1.5 && o.driver!.s - o.spec.length / 2 < room && Math.abs(o.driver!.lane - d.nextLane) < 2.2) ?? false;
+        hold = full;
+      }
+      if (!node.signal && !hold && line < 12) {
         const o = this.owner.get(d.edge.to);
-        if (o && o.v !== v && o.until > this.clock && o.v.driver && o.v.driver.edge !== d.edge) hold = d.waited < 5;
+        if (o && o.v !== v && o.until > this.clock && o.v.driver && o.v.driver.edge !== d.edge) hold = d.waited < (hurry ? 2.5 : 5);
         if (!hold) this.owner.set(d.edge.to, { v, until: this.clock + 2.6 });
       }
     }
@@ -303,10 +412,10 @@ export class Traffic {
 
     // Whatever stands in the way.
     const c = Math.cos(v.heading), s = Math.sin(v.heading);
-    let gap = Infinity;
-    const look = (ox: number, oz: number, reach: number, wide: number) => {
+    let gap = Infinity, front: Vehicle | null = null;
+    const look = (ox: number, oz: number, reach: number, wide: number, o: Vehicle | null = null) => {
       const dx = ox - v.x, dz = oz - v.z, f = dx * c + dz * s, l = Math.abs(-dx * s + dz * c);
-      if (f > 0 && f < 34 && l < v.spec.width / 2 + wide) gap = Math.min(gap, f - half - reach);
+      if (f > 0 && f < 34 && l < v.spec.width / 2 + wide) { const g = f - half - reach; if (g < gap) { gap = g; front = o; } }
     };
     const mine = this.rank.get(v) ?? 0;
     for (const o of solid) {
@@ -318,17 +427,28 @@ export class Traffic {
       const urgent = o.siren && !o.driver;
       const first = (this.rank.get(o) ?? 1e9) < mine;
       const reach = (o.spec.length * along_ + o.spec.width * (1 - along_)) / 2, wide = (o.spec.width * along_ + o.spec.length * (1 - along_)) / 2;
-      look(o.x, o.z, reach, wide + (o.driver ? 0.15 : 0.02));
+      look(o.x, o.z, reach, wide + (o.driver ? 0.15 : 0.02), o);
       // Give way to what will be there in a moment.
       if ((o.driver && first || urgent) && same < 0.97 && o.speed > 0.5)
-        for (const t of [0.6, 1.2]) look(o.x + Math.cos(o.heading) * o.speed * t, o.z + Math.sin(o.heading) * o.speed * t, reach, wide + 0.2);
+        for (const t of [0.6, 1.2]) look(o.x + Math.cos(o.heading) * o.speed * t, o.z + Math.sin(o.heading) * o.speed * t, reach, wide + 0.2, o);
     }
     for (const p of people) look(p.x, p.z, p.r, p.r + 0.35);
-    if (gap < 34) want = Math.min(want, Math.sqrt(2 * 3.4 * this.pace ** 2 * Math.max(0, gap - 2.1)));
+    if (gap < 34) want = Math.min(want, Math.sqrt(2 * 3.4 * this.pace ** 2 * Math.max(0, gap - (hurry ? 1.6 : 2.1))));
     const blocked = gap < 3 && !hold && !d.hold && !d.arrived && !d.bus?.open;
     d.waited = v.speed < 0.3 && !d.hold && !d.arrived ? d.waited + dt : 0;
+    d.stop = hold ? (full ? 'exit' : 'light') : gap < 4 && v.speed < 0.6 ? 'ahead' : null;
+    d.ahead = d.stop === 'ahead' ? front : null;
+    // A parked car, a bus at its stop, a wreck: go round it when there is another lane.
+    const block = front as Vehicle | null, stuck = block && gap < 12 && (!block.driver || block.driver.hold || block.driver.arrived || block.driver.bus?.open || block.damage.health < 0.15) && Math.abs(block.speed) < 0.5;
+    if (stuck && !hold && !kerb && !d.hold && d.settled <= 0 && line > 9 && v.speed < 4 && (hurry || d.waited > 2.5)) {
+      if (!this.pass(v, d, solid)) d.settled = 1;
+      else if (gap < 4.5) d.back = 1.5;
+    }
+    this.grumble(v, d, dt, time);
+    // In a queue one waits; there is nothing to go round.
+    const queue = block?.driver && Math.cos(block.heading - v.heading) > 0.8 && block.driver.ahead !== v && block.damage.health >= 0.15;
     // Face to face with something that does not move: back off and try again. Not everybody at once.
-    if (blocked && d.waited > 7 + Math.abs(mine % 5) * 1.5 && gap < 2.3) d.back = 1.6;
+    if (blocked && !queue && d.waited > 7 + Math.abs(mine % 5) * 1.5 && gap < 2.3) d.back = 1.6;
 
     // Aim at a point further along the path.
     const side = (lane: number, e: Edge) => (kerb ? e.road.width / 2 - v.spec.width / 2 - 0.28 : lane);
@@ -346,8 +466,8 @@ export class Traffic {
       v.heading += Math.max(-0.5, Math.min(0.5, err)) * -speed * 0.35 * dt;
       if (d.back <= 0) d.waited = 0;
     } else {
-      speed += Math.max(-7.5 * dt, Math.min((v.kind === 'auto' || v.kind === 'taxi' || v.siren ? 2.6 : 1.5) * v.damage.power * dt, want - speed));
-      if (Math.abs(speed) < 0.05) speed = 0;
+      speed += Math.max(-7.5 * dt, Math.min((v.kind === 'auto' || v.kind === 'taxi' || v.siren ? 2.6 : 1.5) * (hurry ? 1.4 : 1) * v.damage.power * dt, want - speed));
+      if (Math.abs(speed) < 0.05 && want < 0.05) speed = 0;
       const max = (pace / v.spec.wheelbase) * Math.tan(v.spec.lock), rate = Math.max(-max, Math.min(max, (2 * pace * Math.sin(err)) / ahead));
       v.steer += (Math.atan((rate * v.spec.wheelbase) / Math.max(pace, 1)) - v.steer) * Math.min(1, dt * 6);
       v.heading += rate * dt;

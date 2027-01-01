@@ -1,6 +1,12 @@
 import type { VehicleSpec } from './specs';
 
 const G = 9.81;
+/** How fast the front wheels turn, rad/s: towards the wanted angle, and back to straight. */
+const TURN = 3.5, BACK = 5.6;
+/** The body answers the wheel more readily than its true inertia would allow. */
+const NIMBLE = 1.5;
+/** Extra grip along the tyre, for braking only. */
+const BITE = 1.1;
 
 export interface VehicleState {
   /** Centre of the vehicle. */
@@ -75,7 +81,7 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt:
 
   // The faster it goes, the less the driver turns the wheel.
   const limit = Math.min(spec.lock, (spec.grip * L) / Math.max(v * v, 0.01) + 0.07);
-  const target = clamp(c.steer, -1, 1) * limit + cond.bend * Math.min(1, v / 4), rate = (c.steer === 0 ? 4.5 : 2.8) * dt;
+  const target = clamp(c.steer, -1, 1) * limit + cond.bend * Math.min(1, v / 4), rate = (c.steer === 0 ? BACK : TURN) * dt;
   s.steer = clamp(s.steer + clamp(target - s.steer, -rate, rate), -limit - 0.1, limit + 0.1);
 
   // Load on the axles, as a share of the weight: braking dips the nose.
@@ -86,10 +92,10 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt:
   let lf = 0, lr = 0;
   const stop = (want: number, share: number) => {
     const b = Math.min(want, v / dt) * -Math.sign(f);
-    lf += clamp(b * share, -nf, nf);
-    lr += clamp(b * (1 - share), -nr, nr);
+    lf += clamp(b * share, -nf * BITE, nf * BITE);
+    lr += clamp(b * (1 - share), -nr * BITE, nr * BITE);
   };
-  if (c.throttle !== 0 && v > 0.3 && Math.sign(c.throttle) !== Math.sign(f)) stop(spec.brake * Math.abs(c.throttle), load);
+  if (c.throttle !== 0 && v > 0.3 && Math.sign(c.throttle) !== Math.sign(f)) stop(spec.brake * BITE * Math.abs(c.throttle), load);
   else if (c.throttle !== 0) {
     const top = c.throttle > 0 ? spec.topSpeed : spec.reverseSpeed;
     const push = spec.accel * c.throttle * cond.power * Math.max(0, 1 - (v / top) ** 2);
@@ -116,7 +122,7 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt:
   if (c.handbrake && v > 3) s.skid = Math.max(s.skid, 0.6);
   s.vx += (cos * ahead - sin * across) * dt;
   s.vz += (sin * ahead + cos * across) * dt;
-  s.spin += ((a * front - b * yr) / gyration(spec)) * dt;
+  s.spin += ((a * front - b * yr) / gyration(spec)) * NIMBLE * dt;
   s.spin *= Math.exp(-dt * 0.6);
   s.x += s.vx * dt;
   s.z += s.vz * dt;
