@@ -32,7 +32,7 @@ export interface TileData {
   g?: Poly[];
   /** Ground cover: park, pitch, play, rail, path, water. */
   l?: Record<string, Poly[]>;
-  /** Trees: x, z, size %, 1 if mapped in the source. */
+  /** Trees of the city census: x, z, height in dm, kind of crown (see world/trees.ts). */
   t?: [number, number, number, number][];
   /** Zebra crossings: x, z, street angle in degrees, street width in cm. */
   x?: [number, number, number, number][];

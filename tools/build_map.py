@@ -5,19 +5,23 @@ World frame: metres around the area's origin, x to the east, z to the SOUTH
 (so north is -z, as in Three.js). Everything in a tile is stored in integer
 centimetres, relative to the tile's north-west corner.
 
-  python tools/build_map.py --area almagro --raw data/raw/almagro --out public/map/almagro
+  python tools/build_map.py --area almagro --raw data/raw/almagro --city data/raw/city --out public/map/almagro
 """
 import argparse
+import csv
 import hashlib
 import json
 import math
+import re
 import shutil
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
 import shapely
 from shapely import STRtree
+from shapely.affinity import translate
 from shapely.geometry import LineString, Point, box, shape
 from shapely.geometry.polygon import orient
 from shapely.ops import substring, unary_union
@@ -31,8 +35,8 @@ DRIVABLE = {"primary", "secondary", "tertiary", "residential", "living_street",
 AVENUES = {"primary", "secondary", "tertiary"}
 DEFAULT_WIDTH = {"primary": 13, "secondary": 12, "tertiary": 9.5, "residential": 7.5,
                  "living_street": 6, "service": 4, "unclassified": 7, "unknown": 5}
-WIDTH_RANGE = {"primary": (9, 20), "secondary": (8, 20), "tertiary": (7.5, 14),
-               "residential": (5.5, 10), "living_street": (4, 8)}
+WIDTH_RANGE = {"primary": (9, 22), "secondary": (8, 22), "tertiary": (7, 16),
+               "residential": (5, 12), "living_street": (4, 8)}
 SHOPS = {"restaurant", "casual_eatery", "bar", "coffee_shop", "cafe", "fast_food_restaurant",
          "food_and_beverage_store", "convenience_store", "pharmacy_and_drug_store",
          "bank_or_credit_union", "hardware_home_and_garden_store", "fashion_and_apparel_store",
@@ -41,6 +45,24 @@ SHOPS = {"restaurant", "casual_eatery", "bar", "coffee_shop", "cafe", "fast_food
          "gas_station", "movie_theater", "theatre_venue", "laundry_service", "hotel",
          "warehouse_club_store", "personal_care_and_beauty_store", "specialty_store",
          "music_venue", "vehicle_parts_store", "gym"}
+
+
+# Crown shapes the game knows, by genus (see src/world/trees.ts).
+GENUS = {"Platanus": 1, "Fraxinus": 2, "Jacaranda": 3, "Tipuana": 4, "Peltophorum": 4, "Enterolobium": 4,
+         "Ficus": 5, "Ligustrum": 5, "Magnolia": 5, "Citrus": 5,
+         **dict.fromkeys(("Phoenix", "Washingtonia", "Syagrus", "Butia", "Trachycarpus", "Livistona", "Chamaerops"), 6),
+         **dict.fromkeys(("Cupressus", "Pinus", "Araucaria", "Cedrus", "Thuja", "Casuarina", "Taxodium", "Cupressocyparis"), 7),
+         "Tilia": 8, "Melia": 9, "Liquidambar": 10, "Lagerstroemia": 11, "Ceiba": 12, "Chorisia": 12,
+         "Tabebuia": 13, "Handroanthus": 13, "Bauhinia": 13}
+TREE_HEIGHT = {1: 13, 2: 8, 3: 8, 4: 13, 5: 6, 6: 9, 7: 12, 11: 4}
+
+
+def street_key(name):
+    """Same key for 'AV. MEDRANO', 'MEDRANO AV.' and 'Avenida Medrano'."""
+    t = unicodedata.normalize("NFD", name.upper()).encode("ascii", "ignore").decode()
+    drop = {"AV", "AVENIDA", "AVDA", "DR", "DOCTOR", "GRAL", "GENERAL", "TTE", "TENIENTE", "PJE", "PASAJE", "CNEL", "DE", "LA", "DEL"}
+    words = re.findall(r"[A-Z0-9]+", t)
+    return " ".join(sorted(w for w in words if w not in drop) or sorted(words))
 
 
 def rnd(key):
@@ -79,8 +101,8 @@ def outside(ranges):
 
 
 class Builder:
-    def __init__(self, area, raw):
-        self.cfg, self.raw = AREAS[area], raw
+    def __init__(self, area, raw, city):
+        self.cfg, self.raw, self.city = AREAS[area], raw, city
         div = next(f for f in self.load("division_area")
                    if f["properties"]["names"]["primary"] == self.cfg["name"]
                    and f["properties"]["subtype"] == "macrohood")
@@ -89,6 +111,11 @@ class Builder:
         self.lon0, self.lat0 = round(c.x, 5), round(c.y, 5)
         self.hood = self.project(g)
         self.area = self.hood.buffer(MARGIN).simplify(5)
+        shapely.prepare(self.area)
+        k = math.pi / 180 * EARTH
+        x0, z0, x1, z1 = self.area.bounds
+        self.lon = [self.lon0 + x / k / math.cos(math.radians(self.lat0)) for x in (x0, x1)]
+        self.lat = [self.lat0 - z / k for z in (z1, z0)]
         self.tiles = defaultdict(lambda: {"b": [], "r": [], "g": [], "t": [], "x": [], "s": [], "f": [], "m": [], "c": []})
 
     def load(self, kind):
@@ -124,12 +151,156 @@ class Builder:
             for poly in polys(g.buffer(0).simplify(0.35)):
                 if poly.area >= 8:
                     self.bld.append((orient(poly), p))
+        self.reindex()
+
+    # -------------------------------------------------- open data of the City
+    def read(self, name):
+        with open(self.city / name, encoding="utf-8-sig") as f:
+            yield from csv.DictReader(f)
+
+    def around(self, row):
+        return bool(row["long"]) and self.lon[0] < float(row["long"]) < self.lon[1] \
+            and self.lat[0] < float(row["lat"]) < self.lat[1]
+
+    def city_blocks(self):
+        """Blocks along the property line, moved into register with the streets."""
+        x0, z0, x1, z1 = self.area.bounds
+        near, ids = [], []
+        for f in json.loads((self.city / "blocks.geojson").read_text())["features"]:
+            g = self.project(shape(f["geometry"])).buffer(0)
+            a, b, c, d = g.bounds
+            if a < x1 + 200 and c > x0 - 200 and b < z1 + 200 and d > z0 - 200:
+                near.append(g)
+                ids.append(f["properties"]["sm"])
+        mids = []
+        for g, p in self.local("segment"):
+            if p.get("class") in ("residential", "primary", "secondary", "tertiary") and g.geom_type == "LineString":
+                mids += [g.interpolate(d).coords[0] for d in np.arange(10, g.length - 10, 20)]
+        mids, tree = np.array([m for m in mids if self.area.contains(Point(m))]), STRtree(near)
+
+        def clearance(dx, dz):
+            """Mean distance from the centrelines to the blocks: largest when in register."""
+            _, d = tree.query_nearest(shapely.points(mids - [dx, dz]), return_distance=True, all_matches=False)
+            return np.minimum(d, 9).mean()
+
+        best = max((clearance(x, z), x, z) for x in range(-80, 81, 8) for z in range(-80, 81, 8))
+        for step in (3, 1, .5):
+            best = max((clearance(best[1] + i * step, best[2] + j * step), best[1] + i * step, best[2] + j * step)
+                       for i in range(-3, 4) for j in range(-3, 4))
+        self.shift = best[1:]
+        print("blocks moved by", self.shift, "clearance", round(best[0], 2), "was", round(clearance(0, 0), 2))
+        self.blocks = [translate(g, *self.shift) for g in near]
+        self.block_id = dict(zip(ids, self.blocks))
+        self.blocktree = STRtree(self.blocks)
+
+    def census(self):
+        """Street trees of the census, and the pavement width noted beside each."""
+        lines_, names = [], []
+        for g, p in self.local("segment"):
+            if p.get("class") in DRIVABLE - {"service"} and g.geom_type == "LineString" and p.get("names"):
+                lines_.append(g)
+                names.append(p["names"]["primary"])
+        tree, widths, self.street_trees = STRtree(lines_), defaultdict(list), []
+        for t in self.read("street_trees.csv"):
+            if not self.around(t):
+                continue
+            q = self.project(Point(float(t["long"]), float(t["lat"])))
+            if not self.area.contains(q):
+                continue
+            self.street_trees.append((q, t))
+            try:
+                w = float(t["ancho_acera"])
+            except ValueError:
+                continue
+            if 1 <= w <= 8:
+                widths[names[tree.nearest(q)]].append(w)
+        self.pavement = {n: float(np.median(w)) for n, w in widths.items() if len(w) > 4}
+
+    def addresses(self):
+        """Storeys and use of every parcel, at its door on the property line."""
+        streets = defaultdict(list)
+        for f in json.loads((self.city / "streets.geojson").read_text())["features"]:
+            g, p = self.project(shape(f["geometry"])), f["properties"]
+            if g.geom_type == "LineString" and g.intersects(self.area):
+                for n in {street_key(p[k]) for k in ("nom_mapa", "nomoficial", "nomanter") if p[k]}:
+                    streets[n].append((g, p))
+        parcels, total, found = {}, 0, 0
+        for u in self.read("uses.csv"):
+            block = self.block_id.get(u["SMP"][:u["SMP"].rfind("-")].upper())
+            if block is None or not block.intersects(self.area) or not u["PUERTA"].isdigit():
+                continue
+            total += 1
+            door, spot = int(u["PUERTA"]), None
+            for g, p in streets.get(street_key(u["CALLE"]), ()):
+                lo = min(v for v in (p["alt_izqini"], p["alt_derini"]) if v is not None)
+                hi = max(p["alt_izqfin"] or 0, p["alt_derfin"] or 0)
+                if lo - 2 <= door <= hi + 2 and hi > lo:
+                    on = g.interpolate(min(1, max(0, (door - lo) / (hi - lo))), normalized=True)
+                    d = block.exterior if block.geom_type == "Polygon" else block.boundary
+                    q = d.interpolate(d.project(on))
+                    if q.distance(on) < 30 and (spot is None or q.distance(on) < spot[1]):
+                        spot = q, q.distance(on)
+            if not spot:
+                continue
+            found += 1
+            m = re.search(r"\d+", u["PISOS"] or "")
+            o = parcels.setdefault(u["SMP"].upper(), {"at": spot[0], "floors": 0, "use": set(), "block": block})
+            o["floors"] = max(o["floors"], int(m.group()) if m else 0)
+            o["use"].add(u["TIPO1"])
+        self.parcels = {k: o for k, o in sorted(parcels.items()) if self.area.contains(o["at"])}
+        print(f"addresses placed: {found}/{total}, parcels: {len(self.parcels)}")
+
+    def match(self):
+        """Give each footprint the storeys of the doors in front of it. A footprint
+        that spans several parcels is cut between their doors."""
+        walls = STRtree([w for _, w in self.walls])
+        doors = defaultdict(list)
+        self.unmatched = {}
+        for k, o in self.parcels.items():
+            if not o["floors"]:
+                continue
+            best = min(((self.walls[j][1].distance(o["at"]), j) for j in walls.query(o["at"], "dwithin", distance=7)),
+                       default=None)
+            if best is None:
+                self.unmatched[k] = o
+            else:
+                i, w = self.walls[best[1]]
+                doors[i].append((w, o))
+        out = []
+        for i, (b, p) in enumerate(self.bld):
+            mine = doors.get(i)
+            if not mine:
+                out.append((b, p))
+                continue
+            w = max((w for w, _ in mine), key=lambda w: w.length)
+            (x1, y1), (x2, y2) = w.coords
+            ux, uy = (x2 - x1) / w.length, (y2 - y1) / w.length
+            along = lambda q: (q.x - x1) * ux + (q.y - y1) * uy
+            spots = sorted((along(o["at"]), o["floors"]) for v, o in mine
+                           if v is w or abs((v.coords[1][0] - v.coords[0][0]) * uy - (v.coords[1][1] - v.coords[0][1]) * ux) < .3 * v.length)
+            groups = []
+            for s, f in spots:
+                if groups and (abs(groups[-1][1] - f) < 2 or s - groups[-1][2] < 4):
+                    groups[-1][1:] = [max(groups[-1][1], f), s]
+                else:
+                    groups.append([s, f, s])
+            cuts = [-1e3] + [(a[2] + c[0]) / 2 for a, c in zip(groups, groups[1:])] + [1e3]
+            for g, lo, hi in zip(groups, cuts, cuts[1:]):
+                strip = shapely.Polygon([(x1 + ux * t - uy * d, y1 + uy * t + ux * d)
+                                         for t, d in ((lo, -1e3), (hi, -1e3), (hi, 1e3), (lo, 1e3))])
+                for n, part in enumerate(polys(b.intersection(strip) if len(groups) > 1 else b)):
+                    if part.area >= 8:
+                        out.append((orient(part), {**p, "id": f"{p['id']}.{g[0]:.0f}.{n}", "survey": g[1]}))
+        self.bld = out
+        self.reindex()
+
+    def reindex(self):
         self.bgeo = [b for b, _ in self.bld]
         self.btree = STRtree(self.bgeo)
 
     # ---------------------------------------------------------------- roads
     def measure(self, line):
-        """Median distance from the centreline to the facades on each side."""
+        """Median distance from the centreline to the property line on each side."""
         sides = ([], [])
         for i in range(1, 8):
             d = line.length * i / 8
@@ -140,9 +311,8 @@ class Builder:
             nx, ny, m = -(b.y - a.y) / n, (b.x - a.x) / n, line.interpolate(d)
             for s, sign in ((0, 1), (1, -1)):
                 ray = LineString([m, (m.x + nx * sign * 28, m.y + ny * sign * 28)])
-                hit = [self.bgeo[j].distance(m) if self.bgeo[j].contains(m)
-                       else ray.intersection(self.bgeo[j]).distance(m)
-                       for j in self.btree.query(ray, "intersects")]
+                hit = [ray.intersection(self.blocks[j]).distance(m)
+                       for j in self.blocktree.query(ray, "intersects") if not self.blocks[j].contains(m)]
                 if hit:
                     sides[s].append(min(hit))
         if min(map(len, sides)) < 3:
@@ -196,7 +366,7 @@ class Builder:
                 m = None if twin or cls not in WIDTH_RANGE or ln.length < 25 else self.measure(ln)
                 if m:
                     full = m[0] + m[1]
-                    side = 2.2 if full < 13 else 3.6 if full < 20 else 4.5
+                    side = self.pavement.get(r["name"], 2.8 if full < 20 else 3.6)
                     lo, hi = WIDTH_RANGE[cls]
                     r["cap"] = max(4, 2 * min(m) - 2.4)
                     width = min(max(full - 2 * side, lo), hi)
@@ -222,61 +392,54 @@ class Builder:
         return abs(math.sin(h - heading(b))) < 0.3 and across > 0.8 * q.distance(mid)
 
     def smooth_widths(self):
-        """One measured width per street and class, so that kerbs do not jump at each corner."""
+        """Parts too short to measure take the usual width of their street."""
         by = defaultdict(list)
         for r in self.net:
             if r["measured"] and r["name"]:
                 by[(r["name"], r["cls"])].append((r["w"], r["line"].length))
         for r in self.net:
             v = by.get((r["name"], r["cls"]))
-            if v:
+            if v and not r["measured"]:
                 ws = np.repeat([w for w, _ in v], [max(1, int(n / 10)) for _, n in v])
                 r["w"] = float(np.median(ws))
             r["w"] = round(min(r["w"], r["cap"]), 1)
 
-    # --------------------------------------------- blocks missing in the data
+    # ------------------------------------------- parcels without a footprint
     def infill(self):
-        """The sources have next to no footprint in some blocks. Line those with
-        invented houses on typical 8.66 m lots, marked "syn" in the output."""
-        keep = {"park", "dog_park", "garden", "pitch", "playground", "railway", "pedestrian", "grass"}
-        open_ = unary_union([g for g, p in self.local("land_use") if p.get("class") in keep]
-                            + [r.buffer(9) for r in self.rails])
+        """Parcels surveyed by the City but missing from the footprints. Number of
+        storeys and position are real, the outline is a guess: marked "syn"."""
+        by_block = defaultdict(list)
+        for k, o in self.parcels.items():
+            by_block[id(o["block"])].append((k, o))
         added = []
-        for n, block in enumerate(polys(self.area.difference(self.surface))):
-            if block.area < 1500:
+        for items in by_block.values():
+            if not any(k in self.unmatched for k, _ in items):
                 continue
-            near = [self.bgeo[i] for i in self.btree.query(block, "intersects")]
-            if sum(g.intersection(block).area for g in near) / block.area > .3:
-                continue
-            inner = max(polys(block.buffer(-3.6, join_style="mitre").simplify(1)), key=lambda q: q.area, default=None)
-            if inner is None:
-                continue
-            inner, taken = orient(inner), unary_union([*near, open_])
-            c = list(inner.exterior.coords)
-            for e in range(len(c) - 1):
-                (x1, y1), (x2, y2) = c[e], c[e + 1]
-                length = math.hypot(x2 - x1, y2 - y1)
-                if length < 6:
-                    continue
-                ux, uy = (x2 - x1) / length, (y2 - y1) / length
-                lots = max(1, round(length / 8.66))
-                w, k = length / lots, 0
-                while k < lots:
-                    key = f"syn{n}.{e}.{k}"
-                    wide = 2 if rnd(key + "w") < .25 and k + 2 <= lots else 1
-                    a, b, d = k * w, (k + wide) * w, 13 + 11 * rnd(key + "d")
-                    k += wide
-                    lot = shapely.Polygon([(x1 + ux * t - uy * v, y1 + uy * t + ux * v)
-                                           for t, v in ((a, 0), (b, 0), (b, d), (a, d))])
-                    rest = max(polys(lot.intersection(inner).difference(taken)), key=lambda q: q.area, default=None)
-                    if rest is None or rest.area < .6 * lot.area or not self.area.contains(lot):
+            block = items[0][1]["block"]
+            taken = unary_union([self.bgeo[i] for i in self.btree.query(block, "intersects")] + [self.surface])
+            for ring in (orient(q).exterior for q in polys(block.simplify(.5))):
+                row = sorted((ring.project(o["at"]), k, o) for k, o in items if ring.distance(o["at"]) < 2)
+                n, size = len(row), ring.length
+                for i, (at, k, o) in enumerate(row):
+                    if k not in self.unmatched or o["use"] & {"ESPACIOS VERDES", "LOTE", "VIA PUBLICA"}:
+                        continue
+                    before = (at - row[i - 1][0]) % size / 2 if n > 1 else 9
+                    after = (row[(i + 1) % n][0] - at) % size / 2 if n > 1 else 9
+                    before, after = (min(v, 9) if v > .5 else 4.3 for v in (before, after))
+                    a, c = ring.interpolate((at - before) % size), ring.interpolate((at + after) % size)
+                    width = a.distance(c)
+                    if width < 3:
+                        continue
+                    ux, uy, d = (c.x - a.x) / width, (c.y - a.y) / width, 13 + 11 * rnd(k)
+                    lot = shapely.Polygon([(a.x, a.y), (c.x, c.y), (c.x - uy * d, c.y + ux * d), (a.x - uy * d, a.y + ux * d)])
+                    rest = max(polys(lot.buffer(0).intersection(block).difference(taken)), key=lambda q: q.area, default=None)
+                    if rest is None or rest.area < .5 * lot.area or not self.area.contains(lot):
                         continue
                     rest = rest.simplify(.2)
                     taken = taken.union(rest)
-                    added.append((orient(rest), {"id": key, "syn": 1}))
+                    added.append((orient(rest), {"id": k, "syn": 1, "survey": o["floors"]}))
         self.bld += added
-        self.bgeo = [b for b, _ in self.bld]
-        self.btree = STRtree(self.bgeo)
+        self.reindex()
         self.invented = len(added)
 
     # ------------------------------------------------------ building details
@@ -313,17 +476,19 @@ class Builder:
 
     def emit_buildings(self):
         avenue = unary_union([r["line"] for r in self.net if r["cls"] in AVENUES and r["w"] >= 9])
-        self.stats = {"buildings": len(self.bld), "height_known": 0, "invented": self.invented}
+        self.stats = {"buildings": len(self.bld), "surveyed": 0, "invented": self.invented}
         self.heights = []
         for i, (b, p) in enumerate(self.bld):
             floors, h, est = p.get("num_floors"), p.get("height"), 0
             facing = 2 in self.flags[i].values()
-            if h or floors:
-                self.stats["height_known"] += 1
+            if "survey" in p:
+                h, floors = None, p["survey"]
+                self.stats["surveyed"] += 1
+            elif h or floors:
                 floors = floors or max(1, round(h / 3))
             else:
                 est, floors = 1, self.guess(b, p, facing, avenue.distance(b) < 22)
-            h = round(h or 3.9 + (floors - 1) * 2.9, 1)
+            h = round(h or 3.9 + (floors - 1) * 2.8, 1)
             self.heights.append(h)
             ox, oz = (math.floor(v / TILE) * TILE for v in (b.centroid.x, b.centroid.y))
             rings = [[round((v - o) * 100) for x, z in r.coords[:-1] for v, o in ((x, ox), (z, oz))]
@@ -342,17 +507,12 @@ class Builder:
 
     @staticmethod
     def guess(b, p, facing, on_avenue):
-        """Plausible storeys where the sources have none (most of Almagro)."""
+        """Plausible storeys where neither the survey nor the footprints have any."""
         r, r2 = rnd(p["id"]), rnd(p["id"] + "h")
         if b.area < 45 or not facing:
             return 1 if r < .55 else 2
-        if b.area > 1500:
-            return 2 + int(r * 3)
-        if on_avenue and b.area > 110:
-            return 2 + int(r2 * 2) if r < .38 else 6 + int(r2 * 8)
-        if b.area > 130:
-            return 1 + int(r2 * 2) if r < .55 else 3 + int(r2 * 2) if r < .72 else 6 + int(r2 * 5)
-        return 1 + int(r2 * 2) if r < .8 else 3 + int(r2 * 2)
+        # Towers have a door, so the survey knows them: what is left is mostly low.
+        return 1 + int(r2 * 2) if r < .8 or not on_avenue else 3 + int(r2 * 3)
 
     # ------------------------------------------------------ ground per tile
     def ground(self):
@@ -486,49 +646,52 @@ class Builder:
                 self.tile(q.x, q.y)["c"].append(
                     self.rel(q.x, q.y) + [v for n in list(names.items())[:2] for v in n])
 
-        real = [g for g, p in self.local("land") if p.get("class") == "tree" and g.geom_type == "Point"]
-        for g, p in self.local("land"):
-            if p.get("class") == "tree_row":
-                real += [g.interpolate(d) for d in np.arange(0, g.length, 7)]
-        real = [g for g in real if not self.surface.intersects(g)]
-        fill = []
-        for k, r in enumerate(self.net):
-            if r["cls"] == "service":
-                continue
-            for sd in (1, -1):
-                d = 12 + 4 * rnd(f"{r['p']['id']}{sd}")
-                while d < r["line"].length - 11:
-                    a, b = r["line"].interpolate(d - .5), r["line"].interpolate(d + .5)
-                    n, off = a.distance(b) or 1, r["w"] / 2 + .9
-                    q = Point(a.x - (b.y - a.y) / n * off * sd, a.y + (b.x - a.x) / n * off * sd)
-                    if rnd(f"{k},{sd},{d:.1f}") < .72 and not self.surface.intersects(q):
-                        fill.append(q)
-                    d += 8.5
-        # Trees inside the parks, on a jittered grid, clear of the paths.
-        park = self.layers["park"]
-        px0, pz0, px1, pz1 = park.bounds
-        for x in np.arange(px0, px1, 9):
-            for z in np.arange(pz0, pz1, 9):
-                k = f"{x:.0f},{z:.0f}"
-                q = Point(x + 7 * rnd(k), z + 7 * rnd(k + "z"))
-                if rnd(k + "p") < .6 and park.contains(q):
-                    fill.append(q)
-        kept, grid = 0, defaultdict(list)
-        for src, pts in ((1, real), (0, fill)):
-            for q in pts:
-                c = (int(q.x // 5), int(q.y // 5))
-                if any(q.distance(o) < (1.5 if src else 4) for a in (-1, 0, 1) for b in (-1, 0, 1)
-                       for o in grid[(c[0] + a, c[1] + b)]):
-                    continue
-                if not self.area.contains(q) or len(self.btree.query(q, "dwithin", distance=.7)):
-                    continue
-                grid[c].append(q)
-                kept += 1
-                self.tile(q.x, q.y)["t"].append(
-                    self.rel(q.x, q.y) + [round(55 + 45 * rnd(f"{q.x:.1f}{q.y:.1f}")), src])
-        self.stats |= {"trees": kept, "trees_mapped": len(real), "crossings": len(seen["x"]),
+        self.stats |= {"trees": self.trees(rtree), "crossings": len(seen["x"]),
                        "bus_stops": len(seen["bus"]), "traffic_lights": len(seen["light"]),
                        "corners": len(seen["plate"])}
+
+    def trees(self, rtree):
+        """Every tree of the two censuses, with its height and kind of crown."""
+        n, grid = 0, defaultdict(list)
+
+        def put(q, name, height, gap):
+            nonlocal n
+            kind = GENUS.get(name.split(" ")[0].capitalize(), 0)
+            try:
+                h = float(height)
+            except ValueError:
+                h = 0
+            if not 2 <= h <= 30:
+                h = TREE_HEIGHT.get(kind, 7)
+            c = (int(q.x // 4), int(q.y // 4))
+            if any(q.distance(o) < gap for a in (-1, 0, 1) for b in (-1, 0, 1) for o in grid[(c[0] + a, c[1] + b)]):
+                return False
+            if self.surface.distance(q) < .25 or not self.area.contains(q) or len(self.btree.query(q, "dwithin", distance=.5)):
+                return False
+            grid[c].append(q)
+            self.tile(q.x, q.y)["t"].append(self.rel(q.x, q.y) + [round(h * 10), kind])
+            n += 1
+            return True
+
+        # Positions in the street census are those of the door: bring each tree to the kerb.
+        for q, t in sorted(self.street_trees, key=lambda v: int(v[1]["nro_registro"])):
+            r = self.net[rtree.nearest(q)]
+            at = r["line"].project(q)
+            for step in (0, 5, -5, 10, -10, 15, -15, 20, -20):
+                d = at + step
+                if not 1 < d < r["line"].length - 1:
+                    continue
+                a, b, on = (r["line"].interpolate(d + v) for v in (-.5, .5, 0))
+                ux, uy = b.x - a.x, b.y - a.y
+                side = 1 if (q.x - on.x) * -uy + (q.y - on.y) * ux >= 0 else -1
+                off = (r["w"] / 2 + .8) * side
+                if put(Point(on.x - uy * off, on.y + ux * off), t["nombre_cientifico"], t["altura_arbol"], 3.2):
+                    break
+        for t in self.read("park_trees.csv"):
+            if self.around(t):
+                q = self.project(Point(float(t["long"]), float(t["lat"])))
+                put(q, t["nombre_cie"], t["altura_tot"], 1)
+        return n
 
     def signs(self):
         """Real shop names, on the street wall nearest to where the shop is mapped."""
@@ -568,7 +731,12 @@ class Builder:
     # --------------------------------------------------------------- output
     def write(self, out):
         self.buildings()
+        self.city_blocks()
+        self.census()
         self.roads()
+        self.addresses()
+        self.facades()
+        self.match()
         self.infill()
         self.facades()
         self.emit_buildings()
@@ -616,6 +784,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--area", default="almagro", choices=AREAS)
     ap.add_argument("--raw", type=Path, required=True)
+    ap.add_argument("--city", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
-    Builder(a.area, a.raw).write(a.out)
+    Builder(a.area, a.raw, a.city).write(a.out)
