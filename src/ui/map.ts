@@ -4,6 +4,9 @@ import type { City } from '../world/city';
 const STYLE: Record<string, string> = { primary: '#f3c04b', secondary: '#f0d488', tertiary: '#efe6cc', residential: '#c9ced3' };
 const SCALE = 1; // px per metre in the pre-rendered plan
 
+/** Drawn over the map: a way to follow, its end, people waiting. */
+export interface Overlay { way: number[]; goal: { x: number; z: number } | null; dots: { x: number; z: number }[] }
+
 /** Round minimap and full-screen plan, both cut from one pre-rendered drawing. */
 export class CityMap {
   private plan = document.createElement('canvas');
@@ -62,7 +65,28 @@ export class CityMap {
     c.restore();
   }
 
-  drawMini(x: number, z: number, heading: number, yaw: number, zoom: number): void {
+  /** `at` turns a place of the world into a pixel; `px` is the size of a CSS pixel. */
+  private marks(c: CanvasRenderingContext2D, o: Overlay, at: (x: number, z: number) => [number, number], px: number): void {
+    c.lineJoin = c.lineCap = 'round';
+    for (const [w, col] of [[9, '#10151b'], [5.5, '#e2492f']] as const) {
+      c.beginPath();
+      for (let i = 0; i < o.way.length; i += 2) c.lineTo(...at(o.way[i], o.way[i + 1]));
+      c.lineWidth = w * px;
+      c.strokeStyle = col;
+      c.stroke();
+    }
+    for (const [p, r] of [...o.dots.map((d) => [d, 6] as const), ...(o.goal ? [[o.goal, 9] as const] : [])]) {
+      c.beginPath();
+      c.arc(...at(p.x, p.z), r * px, 0, 7);
+      c.fillStyle = '#f6b40e';
+      c.strokeStyle = '#10151b';
+      c.lineWidth = 2.5 * px;
+      c.fill();
+      c.stroke();
+    }
+  }
+
+  drawMini(x: number, z: number, heading: number, yaw: number, zoom: number, over?: Overlay): void {
     const el = this.mini, c = el.getContext('2d')!, n = el.width, k = (n / 300) * zoom;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#20242a';
@@ -72,6 +96,13 @@ export class CityMap {
     c.scale(k / SCALE, k / SCALE);
     c.drawImage(this.plan, -(x - this.x0) * SCALE, -(z - this.z0) * SCALE);
     c.setTransform(1, 0, 0, 1, 0, 0);
+    if (over) {
+      const q = Math.cos(-yaw - Math.PI / 2) * k, s = Math.sin(-yaw - Math.PI / 2) * k;
+      const at = (px: number, pz: number): [number, number] => [n / 2 + (px - x) * q - (pz - z) * s, n / 2 + (px - x) * s + (pz - z) * q];
+      // What is off the map shows at its rim.
+      const rim = (p: { x: number; z: number }) => { const l = Math.max(1, (Math.hypot(p.x - x, p.z - z) * k) / (n / 2 - 14)); return { x: x + (p.x - x) / l, z: z + (p.z - z) / l }; };
+      this.marks(c, { way: over.way, goal: over.goal && rim(over.goal), dots: over.dots.map(rim) }, at, n / 300);
+    }
     this.arrow(c, n / 2, n / 2, heading - yaw - Math.PI / 2, n * 0.05);
     const a = -yaw - Math.PI / 2 - Math.PI / 2, r = n / 2 - 15;
     c.fillStyle = '#10151b';
@@ -85,7 +116,7 @@ export class CityMap {
     c.fillText('N', n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r + 1);
   }
 
-  drawFull(x: number, z: number, heading: number, stops: { x: number; z: number }[] = []): void {
+  drawFull(x: number, z: number, heading: number, stops: { x: number; z: number }[] = [], over?: Overlay): void {
     const el = this.full, dpr = Math.min(2, devicePixelRatio);
     el.width = el.clientWidth * dpr;
     el.height = el.clientHeight * dpr;
@@ -120,6 +151,7 @@ export class CityMap {
       c.fillText(name.replace('Avenida', 'Av.'), 0, 0);
       c.restore();
     }
+    if (over) this.marks(c, over, (a, b) => [px(a), pz(b)], dpr);
     this.arrow(c, px(x), pz(z), heading, 10 * dpr);
   }
 

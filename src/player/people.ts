@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../vehicles/fleet';
 import { resolve, type Solid, touchCircle } from '../vehicles/physics';
-import { along, type Edge, type StreetGraph } from '../vehicles/graph';
+import { along, type Edge, progress, type StreetGraph } from '../vehicles/graph';
 import type { Obstacle } from '../vehicles/traffic';
 import { materials } from '../world/materials';
 import { crowdGeometry } from './body';
@@ -12,10 +12,14 @@ const BOTTOMS = [0x1f2a40, 0x33435f, 0x15161a, 0x6a6152, 0x4a4d52, 0x8d7f67, 0x2
 const SKINS = [0xd9a98a, 0xc8906c, 0xe3bb9f, 0xa8704e, 0xb98261, 0x84543a];
 const HAIRS = [0x18110d, 0x2b1b12, 0x4a2f1c, 0x0c0a09, 0x7b5a36, 0x8b8985, 0x5d2a18];
 
-interface Walker {
+/** Something to do at a place: hail a taxi, walk to its door. */
+export interface Task { x: number; z: number; /** Which way to look once there. */ face: number; hail: boolean; there: boolean }
+
+export interface Walker {
   x: number; z: number; heading: number; speed: number; pace: number; phase: number; tall: number;
   edge: Edge; s: number; side: number; out: number; rest: number; down: number; push: [number, number]; flee: number;
   tint: number[];
+  task: Task | null;
 }
 
 /** Pedestrians on the pavements: one draw call for each of two figures, moved in the shader. */
@@ -68,10 +72,61 @@ export class People {
         x: p.x, z: p.z, heading: p.angle, speed: pace, pace, phase: this.random() * 6, tall: (kind ? 0.93 : 1) + this.random() * 0.1 - 0.04,
         edge: e, s, side, out, rest: this.random() < 0.1 ? 20 + this.random() * 60 : 0, down: 0, push: [0, 0], flee: 0,
         tint: [pick(TOPS), pick(BOTTOMS), pick(SKINS), pick(HAIRS)],
+        task: null,
       });
       return;
     }
   }
+
+  /** Sends the best placed person to the kerb to hail a taxi. `score` rates a spot, 0 to refuse it. */
+  hail(score: (e: Edge, s: number, x: number, z: number) => number): Walker | null {
+    let best: Walker | null = null, top = 0;
+    for (const w of this.walkers.flat()) {
+      if (w.task || w.down > 0) continue;
+      const p = this.kerb(w), k = Math.hypot(p.x - w.x, p.z - w.z) > 5 || this.push(p.x, p.z, 0.28) ? 0 : score(w.edge, w.s, p.x, p.z);
+      if (k > top) { top = k; best = w; }
+    }
+    if (best) this.wave(best);
+    return best;
+  }
+
+  private kerb(w: Walker): { x: number; z: number; angle: number } {
+    return along(w.edge.pts, w.s, w.side * (w.edge.road.width / 2 + 0.5));
+  }
+
+  /** Back to the kerb, arm up. */
+  wave(w: Walker): void {
+    const p = this.kerb(w);
+    w.rest = 0;
+    w.task = { x: p.x, z: p.z, face: p.angle - (w.side * Math.PI) / 2, hail: true, there: false };
+  }
+
+  release(w: Walker): void { w.task = null; }
+
+  has(w: Walker): boolean { return this.walkers.some((l) => l.includes(w)); }
+
+  remove(w: Walker): void {
+    this.walkers.forEach((l, kind) => { if (l.includes(w)) { this.kinds.set(w, kind); l.splice(l.indexOf(w), 1); } });
+  }
+
+  /** Puts somebody back in the street, on their way along the nearest pavement. */
+  add(w: Walker, x: number, z: number, heading: number): void {
+    let d = Infinity;
+    for (const e of this.graph.edges) {
+      if (e.length < 12 || Math.min(e.pts[0], e.pts[e.pts.length - 2]) - 40 > x || Math.max(e.pts[0], e.pts[e.pts.length - 2]) + 40 < x) continue;
+      const s = progress(e.pts, x, z), p = along(e.pts, s, 0), o = Math.hypot(p.x - x, p.z - z) - e.road.width / 2;
+      if (o >= d) continue;
+      d = o;
+      Object.assign(w, { edge: e, s, side: -(x - p.x) * Math.sin(p.angle) + (z - p.z) * Math.cos(p.angle) >= 0 ? 1 : -1 });
+    }
+    Object.assign(w, { x, z, heading, speed: 0, down: 0, flee: 0, rest: 0, push: [0, 0], task: null });
+    const list = this.walkers[this.kinds.get(w) ?? 0];
+    if (list.length >= People.MAX) list.shift();
+    list.push(w);
+  }
+
+  /** Man or woman, for those who left the street. */
+  private kinds = new WeakMap<Walker, number>();
 
   /** At a corner: carry on round the block or cross, never walk through the middle. */
   private turn(w: Walker): void {
@@ -189,13 +244,21 @@ export class People {
       const dx = w.x - v.x, dz = w.z - v.z;
       if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue;
       const c = Math.cos(v.heading) * Math.sign(v.speed), s = Math.sin(v.heading) * Math.sign(v.speed), f = dx * c + dz * s, l = -dx * s + dz * c;
-      if ((v.rig || v.driver?.astray) && f > 0 && f < 13 && Math.abs(l) < v.spec.width / 2 + 0.9) {
+      if ((v.rig || v.driver?.astray) && f > 0 && f < 13 && Math.abs(l) < v.spec.width / 2 + (w.task ? 0.1 : 0.9)) {
         // Jump aside, away from the path of the vehicle
         w.heading = v.heading + (l > 0 ? Math.PI / 2 : -Math.PI / 2);
         w.flee = 0.5;
       }
     }
     if (w.flee > 0) want = 5;
+    else if (w.task) {
+      const dx = w.task.x - w.x, dz = w.task.z - w.z, d = Math.hypot(dx, dz);
+      // Stays put until pushed well away.
+      w.task.there = d < (w.task.there ? 0.9 : 0.35);
+      want = w.task.there ? 0 : Math.min(w.pace * 1.3, d * 3);
+      const a = (w.task.there ? w.task.face : Math.atan2(dz, dx)) - w.heading;
+      w.heading += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 7);
+    }
     else {
       if (w.s >= w.edge.length - this.margin(w.edge, 1)) this.turn(w);
       const t = along(w.edge.pts, w.s, w.side * (w.edge.road.width / 2 + w.out)), d = Math.hypot(t.x - w.x, t.z - w.z);
@@ -227,7 +290,7 @@ export class People {
     const mesh = this.meshes[kind], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
     list.forEach((w, i) => {
       mesh.setMatrixAt(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z), w.z), q.setFromAxisAngle(up, -w.heading), one));
-      this.gait[kind].setXYZW(i, w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : 0, w.tall);
+      this.gait[kind].setXYZW(i, w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : w.task?.hail && w.task.there ? -1 : 0, w.tall);
       this.tints[kind].forEach((a, k) => { c.setHex(w.tint[k]); a.setXYZ(i, c.r, c.g, c.b); });
     });
     mesh.count = list.length;

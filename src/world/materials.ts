@@ -370,18 +370,19 @@ export const materials = {
       varying vec3 vTint;
       mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }`,
     vertex: `{
-      // aJoint: hip/shoulder height, knee/elbow height, side, limb (1 leg, 2 arm). aGait: phase, stride, down, height.
+      // aJoint: hip/shoulder height, knee/elbow height, side, limb (1 leg, 2 arm). aGait: phase, stride, down (-1: hailing), height.
       float s = sin(aGait.x + (aJoint.z > 0.0 ? 3.14159 : 0.0)), c = cos(aGait.x + (aJoint.z > 0.0 ? 3.14159 : 0.0));
       if (aJoint.w > 0.5) {
         bool leg = aJoint.w < 1.5;
         float bend = leg ? -max(0.0, c) * 1.0 * aGait.y : 0.25 + 0.35 * aGait.y;
         if (transformed.y < aJoint.y) { transformed.xy = rot2(bend) * (transformed.xy - vec2(0.0, aJoint.y)) + vec2(0.0, aJoint.y); objectNormal.xy = rot2(bend) * objectNormal.xy; }
         float swing = (leg ? 0.62 : -0.5) * s * aGait.y;
+        if (aGait.z < 0.0 && !leg && aJoint.z < 0.0) swing = 2.45 + 0.12 * sin(uTime * 5.0);
         transformed.xy = rot2(swing) * (transformed.xy - vec2(0.0, aJoint.x)) + vec2(0.0, aJoint.x);
       }
       transformed.y += abs(cos(aGait.x)) * 0.035 * aGait.y;
       transformed *= aGait.w;
-      transformed.xy = rot2(-1.5 * aGait.z) * transformed.xy; transformed.y += 0.14 * aGait.z;
+      float fall = max(0.0, aGait.z); transformed.xy = rot2(-1.5 * fall) * transformed.xy; transformed.y += 0.14 * fall;
       vTint = aPart < 0.5 ? aTop : aPart < 1.5 ? aBottom : aPart < 2.5 ? aSkin : aPart < 3.5 ? aHair : vec3(0.03);
     }`,
     head: 'varying vec3 vTint;', body: 'diffuseColor.rgb *= vTint;',

@@ -433,6 +433,7 @@ export class Rig {
   private angle = 0;
   private lean = { x: 0, vx: 0, z: 0, vz: 0 };
   private spec: VehicleSpec;
+  private guest: THREE.Mesh | null = null;
 
   constructor(private kind: VehicleKind, paint: number, line: string | null = null) {
     this.spec = specOf(kind, paint);
@@ -461,6 +462,14 @@ export class Rig {
     o.position.set(this.kind === 'moto' ? -0.35 : -0.24, this.kind === 'moto' ? 0.02 : 0.03, 0);
     o.rotation.set(0, 0, 0);
     this.tilt.add(o);
+  }
+
+  /** Somebody on the back seat, or nobody. */
+  passenger(who: { side: -1 | 1; top: number; skin: number; hair: number } | null): void {
+    if (this.guest) { this.tilt.remove(this.guest); this.guest.geometry.dispose(); this.guest = null; }
+    if (!who) return;
+    this.guest = new THREE.Mesh(mergeGeometries(sitter(-0.84, 0.6, who.side * 0.38, who.top, who.hair, who.skin).map(flat)), materials.vehicle);
+    this.tilt.add(this.guest);
   }
 
   update(speed: number, steer: number, pull: number, sway: number, locked: boolean, dt: number): void {

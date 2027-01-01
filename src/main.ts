@@ -4,6 +4,9 @@ import { Input } from './input';
 import { People } from './player/people';
 import { Figure, Player, RADIUS } from './player/player';
 import { Seat } from './player/seat';
+import { isNight } from './taxi/fare';
+import { TaxiJob } from './taxi/job';
+import { TaxiView } from './taxi/view';
 import { CityMap } from './ui/map';
 import { Fleet, type Vehicle } from './vehicles/fleet';
 import { type BusStop, BusNetwork } from './vehicles/buses';
@@ -53,13 +56,15 @@ async function start(): Promise<void> {
     traffic.buses = Math.round(q.cars / 5);
     people.target = q.people;
   };
+  const job = new TaxiJob(graph, city.net, people, () => fleet.all, (x, z) => city.inside(x, z));
+  const taxi = new TaxiView(job);
   const player = new Player();
   const rider = new Figure();
   const input = new Input(canvas);
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 70, 0.5, 0.7, 1.3);
-  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, player.figure.group, beam, beam.target);
+  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, taxi.group, player.figure.group, beam, beam.target);
   picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
@@ -71,12 +76,17 @@ async function start(): Promise<void> {
   let riding: Vehicle | null = null;
   let seat: Seat | null = null;
   let waiting: BusStop | null = null, waitedAt = 0, getOff = false, offer: Vehicle | null = null;
+  let quitAt = 0;
   let playing = false, planOpen = false, pedals = 0, shake = 0, note = '', noteUntil = 0, faint = 0;
   const say = (t: string, now = performance.now(), ms = 2500) => { note = t; noteUntil = now + ms; };
+
+  job.onSay = (t, ms) => say(t, performance.now(), ms);
+  job.onSeat = (w, side) => riding?.rig?.passenger(w && { side, top: w.tint[0], skin: w.tint[2], hair: w.tint[3] });
 
   const enter = (v: Vehicle) => {
     riding = v;
     const rig = fleet.enter(v);
+    job.drive(v.kind === 'taxi' ? v : null);
     player.figure.group.visible = false;
     if (v.spec.leans) rig.seat(rider.group);
   };
@@ -98,6 +108,7 @@ async function start(): Promise<void> {
   };
   const leave = () => {
     if (!riding) return;
+    job.drive(null);
     const v = riding, c = Math.cos(v.heading), s = Math.sin(v.heading);
     const w = v.spec.width / 2 + RADIUS + 0.25, l = v.spec.length / 2 + RADIUS + 0.25;
     // A passenger gets out on the pavement side, the driver on their own side if there is room.
@@ -163,8 +174,8 @@ async function start(): Promise<void> {
     if (open) {
       document.exitPointerLock?.();
       const at = riding ?? player;
-      $('order').textContent = seat?.vehicle.kind === 'taxi' ? 'Où allons-nous ? Cliquez sur votre destination.' : seat ? 'Vous êtes dans le colectivo.' : 'Cliquez sur un endroit pour vous y rendre.';
-      map.drawFull(at.x, at.z, at.heading, network.stops);
+      $('order').textContent = seat?.vehicle.kind === 'taxi' ? 'Où allons-nous ? Cliquez sur votre destination.' : seat ? 'Vous êtes dans le colectivo.' : job.busy ? `Course en cours : ${job.trip!.name}.` : 'Cliquez sur un endroit pour vous y rendre.';
+      map.drawFull(at.x, at.z, at.heading, network.stops, taxi.overlay());
     }
   };
   $('full').addEventListener('click', (e) => {
@@ -174,7 +185,7 @@ async function start(): Promise<void> {
       if (!traffic.hire(seat.vehicle, p.x, p.z)) return;
       say(`En route vers ${city.net.address(p.x, p.z)}`, performance.now(), 5000);
       togglePlan(false);
-    } else if (travel(p.x, p.z)) togglePlan(false);
+    } else if (job.busy || travel(p.x, p.z)) togglePlan(false); // no shortcut with a passenger
   });
   $('play').addEventListener('click', () => {
     playing = true;
@@ -211,6 +222,7 @@ async function start(): Promise<void> {
   fleet.onCrash = (v, x, z, dv) => {
     effects.crash(x, 0.6, z, dv);
     if (v === riding && !seat) player.health = Math.max(0.02, player.health - Math.max(0, dv - 6) * 0.03);
+    if (v === riding && !seat) job.shock(dv);
     if (v === riding) shake = Math.max(shake, Math.min(0.35, dv * 0.03));
   };
   const last2 = new Map<number, [number, number]>();
@@ -258,6 +270,7 @@ async function start(): Promise<void> {
     }
     if (playing && !planOpen) {
       if (input.hit('KeyT')) sky.hour += 2;
+      if (input.hit('KeyL') && job.taxi) job.toggle();
       if (input.hit('KeyG')) {
         picture.auto = false;
         picture.set(QUALITIES[(QUALITIES.indexOf(picture.quality) + 1) % QUALITIES.length]);
@@ -275,7 +288,8 @@ async function start(): Promise<void> {
           if (bus2 && !bus2.open) { getOff = true; say('Arrêt demandé', now); }
           else if (Math.abs(riding.speed) < 1.5) leave();
           else if (seat.vehicle.driver) { seat.vehicle.driver.hold = true; getOff = true; say('Le taxi s\'arrête', now); }
-        } else if (Math.abs(riding.speed) < 4) leave();
+        } else if (job.busy && now > quitAt) { quitAt = now + 4000; say('Un client est à bord : F encore pour abandonner la course', now, 4000); }
+        else if (Math.abs(riding.speed) < 4) { quitAt = 0; leave(); }
         else say('Ralentissez pour descendre', now);
       }
       const look = input.look();
@@ -318,6 +332,7 @@ async function start(): Promise<void> {
       const me = { x: at.x, z: at.z, r: riding ? 1 : RADIUS };
       traffic.update(dt, sky.time, at.x, at.z, riding ? people.obstacles() : [...people.obstacles(), me]);
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
+      job.update(dt, sky.hour);
     }
 
     if (seat) {
@@ -348,8 +363,9 @@ async function start(): Promise<void> {
       shake *= Math.exp(-dt * 9);
     }
 
+    taxi.update(dt);
     sky.update(planOpen ? 0 : dt, riding ? new THREE.Vector3(riding.x, 0, riding.z) : player.figure.group.position);
-    if (playing && !planOpen) map.drawMini(at.x, at.z, at.heading, chase.yaw, riding ? 0.75 : 1.2);
+    if (playing && !planOpen) map.drawMini(at.x, at.z, at.heading, chase.yaw, riding ? 0.75 : 1.2, taxi.overlay());
     if (now > hudAt) {
       hudAt = now + 120;
       $('street').textContent = city.net.address(at.x, at.z);
@@ -357,6 +373,7 @@ async function start(): Promise<void> {
       const h = Math.floor(sky.hour), m = Math.floor((sky.hour % 1) * 60);
       $('clock').textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
       $('ride').hidden = !riding;
+      taxi.hud(isNight(sky.hour));
       if (riding) {
         $('dial').hidden = !!seat;
         $('speed').textContent = String(Math.round(Math.abs(riding.speed) * 3.6));
@@ -390,7 +407,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, people, graph, network, effects, picture, camera, player, board, get seat() { return seat; }, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, people, graph, network, effects, picture, camera, player, board, get seat() { return seat; }, job, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

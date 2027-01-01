@@ -170,13 +170,7 @@ export class Traffic {
   hire(v: Vehicle, x: number, z: number): boolean {
     const here = v.driver ? { edge: v.driver.edge, s: v.driver.s } : this.graph.closest(v.x, v.z, v.heading), there = this.graph.closest(x, z);
     if (!here || !there) return false;
-    let plan = this.graph.path(here.edge, there.edge);
-    // Already past it in the same street: go round the block.
-    if (plan?.length === 1 && there.s < here.s + 12) {
-      const round = this.graph.nodes[here.edge.to].out.filter((o) => o.drivable && o.to !== here.edge.from).map((o) => this.graph.path(o, here.edge)).filter((o) => o !== null);
-      round.sort((a, b) => a.length - b.length);
-      plan = round.length ? [here.edge, ...round[0]] : null;
-    }
+    const plan = this.graph.route(here, there);
     if (!plan) return false;
     const d = v.driver ?? this.start(v, here.edge, here.s, laneOffset(here.edge, false, 1), null);
     Object.assign(d, { plan, leg: 0, next: plan[1] ?? null, goal: Math.min(there.edge.length - 8, Math.max(8, there.s)), arrived: false, hold: false, waited: 0 });

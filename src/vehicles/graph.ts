@@ -101,6 +101,15 @@ export class StreetGraph {
     return res;
   }
 
+  /** Same from a place to another; once past the goal in its own street, goes round the block. */
+  route(here: { edge: Edge; s: number }, there: { edge: Edge; s: number }): Edge[] | null {
+    const plan = this.path(here.edge, there.edge);
+    if (plan?.length !== 1 || there.s >= here.s + 12) return plan;
+    const round = this.nodes[here.edge.to].out.filter((o) => o.drivable && o.to !== here.edge.from).map((o) => this.path(o, here.edge)).filter((o) => o !== null);
+    round.sort((a, b) => a.length - b.length);
+    return round.length ? [here.edge, ...round[0]] : null;
+  }
+
   /** Mark the crossings next to a mapped traffic light. */
   addSignal(x: number, z: number): void {
     for (const n of this.nodes) if (n.out.length > 2 && Math.hypot(n.x - x, n.z - z) < n.half + 11) n.signal = true;
