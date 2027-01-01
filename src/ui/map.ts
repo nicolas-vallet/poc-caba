@@ -85,7 +85,7 @@ export class CityMap {
     c.fillText('N', n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r + 1);
   }
 
-  drawFull(x: number, z: number, heading: number): void {
+  drawFull(x: number, z: number, heading: number, stops: { x: number; z: number }[] = []): void {
     const el = this.full, dpr = Math.min(2, devicePixelRatio);
     el.width = el.clientWidth * dpr;
     el.height = el.clientHeight * dpr;
@@ -95,6 +95,8 @@ export class CityMap {
     this.view = { cx, cz, k };
     const px = (v: number) => el.width / 2 + (v - cx) * k, pz = (v: number) => el.height / 2 + (v - cz) * k;
     c.drawImage(this.plan, px(this.x0), pz(this.z0), (this.x1 - this.x0) * k, (this.z1 - this.z0) * k);
+    c.fillStyle = '#2f7fd0';
+    for (const s of stops) c.fillRect(px(s.x) - 2.5 * dpr, pz(s.z) - 2.5 * dpr, 5 * dpr, 5 * dpr);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.font = `600 ${11 * dpr}px system-ui, sans-serif`;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { finish } from '../vehicles/models';
+import { finish } from '../vehicles/shapes';
 import { materials } from '../world/materials';
 import { bodyPieces, HIP, KNEE, Part, type Piece, SEGMENTS, SHOULDER } from './body';
 
@@ -95,19 +95,35 @@ export class Player {
   z = 0;
   heading = 0;
   speed = 0;
+  /** 1 in good health … 0 unconscious. */
+  health = 1;
+  /** Seconds left on the ground after a blow. */
+  down = 0;
+  private slide = [0, 0];
   private vy = 0;
   private phase = 0;
   readonly figure = new Figure();
 
   /** `dir` is the wanted direction on the ground (length 0 … 1). */
   step(dir: { x: number; z: number }, run: boolean, jump: boolean, g: Ground, dt: number): void {
-    const want = Math.min(1, Math.hypot(dir.x, dir.z));
+    let want = Math.min(1, Math.hypot(dir.x, dir.z));
+    if (this.health > 0) this.health = Math.min(1, this.health + dt * 0.012);
+    else this.down = Math.max(this.down, 1); // stays down until somebody helps
+    if (this.down > 0) {
+      this.down -= dt;
+      want = this.speed = 0;
+      jump = false;
+      const k = Math.exp(-dt * 2.6);
+      this.slide = [this.slide[0] * k, this.slide[1] * k];
+    } else this.slide = [0, 0];
     this.speed += ((want > 0.05 ? want * (run ? RUN : WALK) : 0) - this.speed) * Math.min(1, dt * 10);
     if (want > 0.05) {
       const d = Math.atan2(dir.z, dir.x) - this.heading;
       this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 12);
     }
     const ox = this.x, oz = this.z;
+    this.x += this.slide[0] * dt;
+    this.z += this.slide[1] * dt;
     this.x += Math.cos(this.heading) * this.speed * dt;
     this.z += Math.sin(this.heading) * this.speed * dt;
     const p = g.push(this.x, this.z, RADIUS);
@@ -124,10 +140,24 @@ export class Player {
     this.phase += this.speed * dt * (this.speed > 3 ? 2.1 : 3.1);
   }
 
+  /** Hit by something at `speed` m/s, and thrown with the velocity (vx, vz). */
+  knock(vx: number, vz: number, speed: number): void {
+    this.health = Math.max(0, this.health - Math.max(0, speed - 2) * 0.055);
+    if (speed < 2.5) return;
+    this.slide = [vx, vz];
+    this.vy = Math.min(3.5, speed * 0.25);
+    this.y += 0.02;
+    this.heading = Math.atan2(-vz, -vx);
+    this.down = Math.max(this.down, 1.6 + Math.min(2, speed * 0.12));
+  }
+
   draw(): void {
     const g = this.figure.group;
     g.position.set(this.x, this.y, this.z);
-    g.rotation.set(0, -this.heading, 0);
+    // Falls on the back, gets up at the end.
+    const lie = this.down > 0 ? Math.min(1, this.down * 2) : 0;
+    g.rotation.set(0, -this.heading, (lie * Math.PI) / 2, 'YXZ');
+    g.position.y += lie * 0.14;
     this.figure.walk(this.phase, Math.min(1, this.speed / 4 + (this.speed > 0.2 ? 0.25 : 0)), this.vy > 0.5);
   }
 }

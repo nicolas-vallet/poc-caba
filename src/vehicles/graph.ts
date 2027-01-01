@@ -21,6 +21,7 @@ const key = (x: number, z: number) => `${Math.round(x * 5)},${Math.round(z * 5)}
 export class StreetGraph {
   readonly nodes: Node[] = [];
   readonly edges: Edge[] = [];
+  private ids = new Map<string, number>();
 
   constructor(net: RoadNetwork) {
     const roads = net.roads.filter((r) => r.cls !== 'service' && r.length > 3);
@@ -30,7 +31,7 @@ export class StreetGraph {
         const end = i === 0 || i === r.pts.length - 2, k = key(r.pts[i], r.pts[i + 1]);
         uses.set(k, (uses.get(k) ?? 0) + (end ? 2 : 1));
       }
-    const ids = new Map<string, number>();
+    const ids = this.ids;
     const node = (x: number, z: number): number => {
       const k = key(x, z);
       let id = ids.get(k);
@@ -58,6 +59,46 @@ export class StreetGraph {
         }
       }
     }
+  }
+
+  /** The crossing at a point, if there is one. */
+  at(x: number, z: number): number | undefined { return this.ids.get(key(x, z)); }
+
+  /** Closest street that traffic may use, going roughly towards `heading` when it is given. */
+  closest(x: number, z: number, heading?: number): { edge: Edge; s: number } | null {
+    let best: { edge: Edge; s: number } | null = null, d = 60;
+    for (const edge of this.edges) {
+      if (!edge.drivable || edge.length < 12) continue;
+      const a = this.nodes[edge.from], b = this.nodes[edge.to];
+      if (Math.min(a.x, b.x) - 60 > x || Math.max(a.x, b.x) + 60 < x || Math.min(a.z, b.z) - 60 > z || Math.max(a.z, b.z) + 60 < z) continue;
+      const s = progress(edge.pts, x, z), p = along(edge.pts, s, 0);
+      const e = Math.hypot(p.x - x, p.z - z) + (heading === undefined ? 0 : (1 - Math.cos(p.angle - heading)) * 8);
+      if (e < d) { d = e; best = { edge, s }; }
+    }
+    return best;
+  }
+
+  /** Streets to follow from the end of one to another, by the quickest way that is allowed. */
+  path(from: Edge, to: Edge): Edge[] | null {
+    const cost = new Map<Edge, number>([[from, 0]]), back = new Map<Edge, Edge>(), done = new Set<Edge>(), open = [from];
+    while (open.length) {
+      let k = 0;
+      for (let i = 1; i < open.length; i++) if (cost.get(open[i])! < cost.get(open[k])!) k = i;
+      const e = open.splice(k, 1)[0];
+      if (done.has(e)) continue;
+      done.add(e);
+      if (e === to && e !== from) break;
+      for (const o of this.nodes[e.to].out) {
+        if (!o.drivable || o.to === e.from || done.has(o)) continue;
+        const c = cost.get(e)! + o.length / (o.road.width > 11 ? 1.5 : 1) + 12;
+        if (c < (cost.get(o) ?? Infinity)) { cost.set(o, c); back.set(o, e); open.push(o); }
+      }
+    }
+    if (from === to) return [from];
+    if (!back.has(to)) return null;
+    const res = [to];
+    while (res[0] !== from) res.unshift(back.get(res[0])!);
+    return res;
   }
 
   /** Mark the crossings next to a mapped traffic light. */

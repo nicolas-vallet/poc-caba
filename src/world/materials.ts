@@ -42,6 +42,8 @@ interface Patch {
   head?: string;
   /** Sets `diffuseColor`, and may set `pRough`, `pMetal`, `pGlow`, `pNormal` (world space) and `pAO`. */
   body?: string;
+  /** Changes `material` before the lights. */
+  coat?: string;
 }
 
 /** Adds street lighting and our own surfaces to a standard three.js material. */
@@ -79,6 +81,8 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
         ${p.body ?? ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = pRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = pMetal;')
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        ${p.coat ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (dot(pNormal, pNormal) > 0.1) normal = normalize((viewMatrix * vec4(pNormal, 0.0)).xyz);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -305,9 +309,15 @@ export const materials = {
     }`,
   }),
   /** Same, without weathering and with two visible faces. */
-  vehicle: patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide, clearcoat: 0.6, clearcoatRoughness: 0.08 }), {
+  vehicle: patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide, clearcoat: 1, clearcoatRoughness: 0.05 }), {
     key: 'vehicle', ...SURF_VERTEX, head: 'varying vec3 vSurf;',
     body: 'pRough = vSurf.x; pMetal = vSurf.y; pGlow = uEmit[int(vSurf.z + 0.5)];',
+    // Varnish on paint and glass only, not on rubber, plastic or cloth
+    coat: 'material.clearcoat *= 1.0 - smoothstep(0.4, 0.55, vSurf.x);',
+  }),
+  /** Windows of vehicles: one sees inside. */
+  glass: patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.03 }), {
+    key: 'glass', ...SURF_VERTEX, head: 'varying vec3 vSurf;', body: 'pRough = vSurf.x; pMetal = vSurf.y;',
   }),
   asphalt: patch(std({}), {
     key: 'asphalt', surfaces: ['asphalt'], head: GROUND,

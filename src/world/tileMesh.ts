@@ -252,8 +252,8 @@ function markings(d: TileData, size: number, ox: number, oz: number, net: RoadNe
 
 /** Shop signs and street name plates share one texture per tile. */
 function signs(d: TileData, solid: MeshBuilder): THREE.Mesh | null {
-  const shops = d.s ?? [], corners = d.c ?? [];
-  const total = shops.length + corners.length * 2;
+  const shops = d.s ?? [], corners = d.c ?? [], stops = (d.f ?? []).filter((f) => f[3] === 'bus' && f[4]);
+  const total = shops.length + corners.length * 2 + stops.length;
   if (!total) return null;
   const COLS = 3, W = 340, H = 44;
   const rows = Math.ceil(total / COLS);
@@ -313,6 +313,14 @@ function signs(d: TileData, solid: MeshBuilder): THREE.Mesh | null {
       face(px - dx + nx, pz - dz + nz, px + dx + nx, pz + dz + nz, h, h + 0.25, t);
       face(px + dx - nx, pz + dz - nz, px - dx - nx, pz - dz - nz, h, h + 0.25, t);
     });
+  }
+  // Numbers of the lines, along the edge of the shelter
+  for (const [x, z, deg, , lines] of stops) {
+    const t = cell(`Colectivo ${(lines as string).split(' ').join(' · ')}`, '#1d5fa8', '#ffffff');
+    const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), px = x / 100 - s * 0.24, pz = z / 100 + c * 0.24;
+    solid.mat(0.5).box(x / 100, z / 100, a, 0, 2.6, 0.2, 3, 0.4, 0.06, 0x1a2b3c);
+    face(px + c * 1.45, pz + s * 1.45, px - c * 1.45, pz - s * 1.45, 2.61, 2.985, t);
+    face(px - c * 1.45 + s * 0.09, pz - s * 1.45 - c * 0.09, px + c * 1.45 + s * 0.09, pz + s * 1.45 - c * 0.09, 2.61, 2.985, t);
   }
   const map = new THREE.CanvasTexture(el);
   map.colorSpace = THREE.SRGBColorSpace;

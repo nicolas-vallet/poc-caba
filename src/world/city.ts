@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { inPoly, inRing } from '../map/geo';
 import { type Road, RoadNetwork } from '../map/roads';
 import type { MapIndex, RoadTuple, TileData } from '../map/types';
+import type { BusData } from '../vehicles/buses';
 import { CollisionWorld } from './collision';
 import { LampMap } from './lamps';
 import { buildTile, disposeTile, KERB, type TileMesh } from './tileMesh';
@@ -26,7 +27,7 @@ export class City {
   detail = 60;
   private roadsIn = new Map<string, Road[]>();
 
-  private constructor(readonly index: MapIndex, readonly net: RoadNetwork, private base: string) {
+  private constructor(readonly index: MapIndex, readonly net: RoadNetwork, readonly buses: BusData, private base: string) {
     this.known = new Set(index.tiles.map(([i, j]) => `${i}_${j}`));
     for (const r of net.roads) {
       const keys = new Set<string>();
@@ -49,8 +50,8 @@ export class City {
       if (!r.ok) throw new Error(`${f} : ${r.status}`);
       return r.json();
     };
-    const [index, roads] = await Promise.all([get('index.json') as Promise<MapIndex>, get('roads.json') as Promise<RoadTuple[]>]);
-    return new City(index, new RoadNetwork(roads), base);
+    const [index, roads, buses] = await Promise.all([get('index.json') as Promise<MapIndex>, get('roads.json') as Promise<RoadTuple[]>, get('buses.json') as Promise<BusData>]);
+    return new City(index, new RoadNetwork(roads), buses, base);
   }
 
   private key(x: number, z: number): string {

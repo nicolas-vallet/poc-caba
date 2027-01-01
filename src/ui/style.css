@@ -16,6 +16,12 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .4em; margin-right:
 #speed { font-size: 60px; line-height: 1; font-variant-numeric: tabular-nums; }
 #ride span { margin-left: 6px; }
 #ride em { display: block; font-style: normal; font-weight: 700; color: var(--sun); }
+#wear { display: block; width: 130px; margin: 6px 0 0 auto; }
+#health { position: absolute; left: 50px; bottom: 218px; width: 130px; }
+meter { height: 10px; }
+#choice { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
+#choice button { min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
+#choice button:hover, #choice button:focus-visible { background: #3c4753; }
 #hint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); padding: 8px 14px; background: #11161cd9; border-radius: 6px; }
 #hint:empty { display: none; }
 

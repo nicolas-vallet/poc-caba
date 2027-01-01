@@ -20,6 +20,8 @@ FILES = {
     "streets.geojson": "jefatura-de-gabinete-de-ministros/calles/callejero.geojson",
     # Tree censuses: streets (2017-2018) and parks
     "street_trees.csv": "arbolado-publico-lineal/arbolado-publico-lineal-2017-2018.csv",
+    # Bus timetable of the metropolitan area (GTFS, 200 MB): see extract_buses.py
+    "gtfs.zip": "transporte-y-obras-publicas/colectivos-gtfs/colectivos-gtfs.zip",
     "park_trees.csv": "arbolado-en-espacios-verdes/arbolado-en-espacios-verdes.csv",
 }
 

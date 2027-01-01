@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../vehicles/fleet';
+import { resolve, type Solid, touchCircle } from '../vehicles/physics';
 import { along, type Edge, type StreetGraph } from '../vehicles/graph';
 import type { Obstacle } from '../vehicles/traffic';
 import { materials } from '../world/materials';
 import { crowdGeometry } from './body';
 
-const FAR = 95, DROP = 125;
+const FAR = 95, DROP = 125, FALL = 4.5;
 const TOPS = [0xe8e6e0, 0x22262c, 0x7fa9cf, 0x8c2f2a, 0x2f4a6b, 0xc7b18a, 0x4c5a44, 0xd4a73a, 0x9a9da0, 0x5b3a58, 0x14345c, 0xb5695a];
 const BOTTOMS = [0x1f2a40, 0x33435f, 0x15161a, 0x6a6152, 0x4a4d52, 0x8d7f67, 0x273022];
 const SKINS = [0xd9a98a, 0xc8906c, 0xe3bb9f, 0xa8704e, 0xb98261, 0x84543a];
@@ -91,11 +92,60 @@ export class People {
     return Math.min(e.length * 0.45, this.graph.nodes[end ? e.to : e.from].half + w_(e));
   }
 
+  /**
+   * Nobody goes through a vehicle: people are shoved, or thrown when it comes fast, and the
+   * vehicle feels it. Someone stuck against a wall stops it. Call at every step of physics.
+   */
+  contacts(vehicles: readonly Vehicle[]): void {
+    for (const list of this.walkers)
+      for (const w of list)
+        for (const v of vehicles) {
+          if (Math.abs(w.x - v.x) > 7 || Math.abs(w.z - v.z) > 7) continue;
+          const r = w.down > 0 ? 0.42 : 0.28, c = touchCircle(w.x, w.z, r, v);
+          if (!c) continue;
+          const me: Solid = { x: w.x, z: w.z, vx: w.push[0], vz: w.push[1], spin: 0, im: 1 / 75, ii: 0 };
+          if (w.down <= 0) { me.vx = Math.cos(w.heading) * w.speed; me.vz = Math.sin(w.heading) * w.speed; }
+          const { speed } = resolve(me, v, { ...c, depth: 0 }, 0.1, 0.2);
+          w.x += c.nx * c.depth;
+          w.z += c.nz * c.depth;
+          if (speed > 2.2 || w.down > 0) {
+            if (w.down <= 0) { w.down = FALL + Math.min(3, speed * 0.2); w.heading = Math.atan2(-me.vz, -me.vx); this.onHit(w.x, w.z, speed); }
+            w.push = [me.vx, me.vz];
+          } else if (speed > 0.2) { w.heading = Math.atan2(c.nz, c.nx); w.flee = 0.35; }
+          const wall = this.push(w.x, w.z, r);
+          if (!wall) continue;
+          w.x += wall[0];
+          w.z += wall[1];
+          const still = touchCircle(w.x, w.z, r, v);
+          if (still) resolve(v, null, { x: still.x, z: still.z, nx: -still.nx, nz: -still.nz, depth: still.depth }, 0, 0.2);
+        }
+  }
+
+  onHit: (x: number, z: number, speed: number) => void = () => {};
+
+  /** The player walks into people: both give way, and whoever is run into staggers. */
+  shove(x: number, z: number, r: number, speed: number): [number, number] | null {
+    let px = 0, pz = 0;
+    for (const list of this.walkers)
+      for (const w of list) {
+        const dx = x + px - w.x, dz = z + pz - w.z, min = r + (w.down > 0 ? 0.35 : 0.26), d = Math.hypot(dx, dz);
+        if (d >= min || d < 1e-6) continue;
+        const k = (min - d) / d;
+        px += dx * k * 0.6;
+        pz += dz * k * 0.6;
+        w.x -= dx * k * 0.4;
+        w.z -= dz * k * 0.4;
+        if (speed > 4.5 && w.down <= 0) { w.down = FALL - 1.5; w.push = [(-dx / d) * 2, (-dz / d) * 2]; w.heading = Math.atan2(dz, dx); }
+      }
+    return px || pz ? [px, pz] : null;
+  }
+
   update(dt: number, x: number, z: number, player: Obstacle | null, vehicles: Iterable<Vehicle>): void {
     const fast = [...vehicles].filter((v) => v.speed > 2.5 || v.speed < -2.5);
     // Carried far away by the map: fill the streets again at once.
     if (Math.hypot(x - this.was.x, z - this.was.z) > 60) this.started = false;
     this.was = { x, z };
+    this.apart();
     this.walkers.forEach((list, kind) => {
       for (let n = 0; list.length < Math.min(People.MAX, this.target / 2) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
       for (let i = list.length - 1; i >= 0; i--) if (Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);
@@ -105,6 +155,22 @@ export class People {
     this.started = true;
   }
 
+  /** Walkers do not walk through each other either. */
+  private apart(): void {
+    const all = this.walkers.flat();
+    for (let i = 0; i < all.length; i++)
+      for (let k = i + 1; k < all.length; k++) {
+        const a = all[i], b = all[k], dx = a.x - b.x, dz = a.z - b.z;
+        if (Math.abs(dx) > 0.5 || Math.abs(dz) > 0.5) continue;
+        const d = Math.hypot(dx, dz);
+        if (d >= 0.5 || d < 1e-6) continue;
+        // Each keeps to the right of the other.
+        const o = ((0.5 - d) / d) * 0.5, s = 0.25 * (0.5 - d);
+        a.x += dx * o - dz * s; a.z += dz * o + dx * s;
+        b.x -= dx * o - dz * s; b.z -= dz * o + dx * s;
+      }
+  }
+
   private step(w: Walker, dt: number, player: Obstacle | null, fast: Vehicle[]): void {
     if (w.down > 0) {
       w.down -= dt;
@@ -112,6 +178,8 @@ export class People {
       w.z += w.push[1] * dt;
       w.push[0] *= Math.exp(-dt * 3);
       w.push[1] *= Math.exp(-dt * 3);
+      const wall = this.push(w.x, w.z, 0.3);
+      if (wall) { w.x += wall[0]; w.z += wall[1]; w.push = [0, 0]; }
       return;
     }
     let want = w.rest > 0 ? 0 : w.pace;
@@ -121,11 +189,7 @@ export class People {
       const dx = w.x - v.x, dz = w.z - v.z;
       if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue;
       const c = Math.cos(v.heading) * Math.sign(v.speed), s = Math.sin(v.heading) * Math.sign(v.speed), f = dx * c + dz * s, l = -dx * s + dz * c;
-      if (v.distance(w.x, w.z) < 0.25) {
-        w.down = 4.5;
-        w.push = [c * Math.abs(v.speed) * 0.7, s * Math.abs(v.speed) * 0.7];
-        w.heading = v.heading + Math.PI;
-      } else if (v.rig && f > 0 && f < 13 && Math.abs(l) < v.spec.width / 2 + 0.9) {
+      if ((v.rig || v.driver?.astray) && f > 0 && f < 13 && Math.abs(l) < v.spec.width / 2 + 0.9) {
         // Jump aside, away from the path of the vehicle
         w.heading = v.heading + (l > 0 ? Math.PI / 2 : -Math.PI / 2);
         w.flee = 0.5;
@@ -163,7 +227,7 @@ export class People {
     const mesh = this.meshes[kind], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
     list.forEach((w, i) => {
       mesh.setMatrixAt(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z), w.z), q.setFromAxisAngle(up, -w.heading), one));
-      this.gait[kind].setXYZW(i, w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, (4.5 - w.down) * 4, w.down * 1.6) : 0, w.tall);
+      this.gait[kind].setXYZW(i, w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : 0, w.tall);
       this.tints[kind].forEach((a, k) => { c.setHex(w.tint[k]); a.setXYZ(i, c.r, c.g, c.b); });
     });
     mesh.count = list.length;

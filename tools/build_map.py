@@ -10,12 +10,13 @@ centimetres, relative to the tile's north-west corner.
 import argparse
 import csv
 import hashlib
+import heapq
 import json
 import math
 import re
 import shutil
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -614,7 +615,7 @@ class Builder:
                         return q
             return None
 
-        kinds = {"bus_stop": "bus", "traffic_signals": "light", "bench": "bench",
+        kinds = {"traffic_signals": "light", "bench": "bench",
                  "waste_basket": "bin", "bicycle_rental": "ecobici", "subway_station": "subte",
                  "street_lamp": "lamp"}
         seen = defaultdict(list)
@@ -636,14 +637,14 @@ class Builder:
                 q = corner(g)
                 at = q and (q, road_at(g)[2])
             else:
-                at = (g, 0.0) if not self.surface.intersects(g) and kind != "bus" else kerbside(g)
+                at = (g, 0.0) if not self.surface.intersects(g) else kerbside(g)
             if not at or any(at[0].distance(o) < 2 for o in seen[kind]):
                 continue
             seen[kind].append(at[0])
             q, ang = at
             item = self.rel(q.x, q.y) + [round(math.degrees(ang)) % 360, kind]
             name = (p.get("names") or {}).get("primary")
-            if name and kind in ("subte", "bus", "ecobici"):
+            if name and kind in ("subte", "ecobici"):
                 item.append(name)
             self.tile(q.x, q.y)["f"].append(item)
 
@@ -666,8 +667,105 @@ class Builder:
                     self.rel(q.x, q.y) + [v for n in list(names.items())[:2] for v in n])
 
         self.stats |= {"trees": self.trees(rtree), "crossings": len(seen["x"]),
-                       "bus_stops": len(seen["bus"]), "traffic_lights": len(seen["light"]),
+                       "bus_stops": self.buses(), "traffic_lights": len(seen["light"]),
                        "corners": len(seen["plate"])}
+
+    # ------------------------------------------------------------------ buses
+    def buses(self):
+        """Lay the official routes on the streets and put their stops at the kerb."""
+        key = lambda p: (round(p[0] * 5), round(p[1] * 5))
+        net = [(r, [(round(x, 1), round(z, 1)) for x, z in r["line"].coords]) for r in self.net
+               if r["cls"] != "service"]
+        uses = Counter()
+        for _, c in net:
+            for k, p in enumerate(c):
+                uses[key(p)] += 2 if k in (0, len(c) - 1) else 1
+        out, place, edges = defaultdict(list), {}, []
+        for r, c in net:
+            start = 0
+            for k in range(1, len(c)):
+                if uses[key(c[k])] < 2:
+                    continue
+                ln = c[start:k + 1]
+                start = k
+                a, b = key(ln[0]), key(ln[-1])
+                if a == b:
+                    continue
+                place.setdefault(a, ln[0]), place.setdefault(b, ln[-1])
+                for f, t, pts, wrong in ((a, b, ln, r["ow"] == -1), (b, a, ln[::-1], r["ow"] == 1)):
+                    out[f].append(len(edges))
+                    edges.append((f, t, LineString(pts), r, wrong))
+        zone, half = self.hood.buffer(MARGIN - 45), defaultdict(float)
+        for f, _, _, r, _ in edges:
+            half[f] = max(half[f], r["w"] / 2)
+        nodes = list(place)
+        ntree = STRtree([Point(place[k]) for k in nodes])
+        routes, poles = [], []
+        for b in json.loads((self.city / "buses.json").read_text()):
+            whole = self.project(LineString(b["shape"]))
+            parts = [p for p in lines(whole.intersection(zone)) if p.length > 250]
+            for part in parts:
+                ends = [nodes[ntree.nearest(Point(part.coords[k]))] for k in (0, -1)]
+                cost = {}
+
+                def price(i):
+                    if i not in cost:
+                        _, _, g, _, wrong = edges[i]
+                        off = np.mean([part.distance(g.interpolate(t, normalized=True)) for t in (.1, .3, .5, .7, .9)])
+                        cost[i] = g.length * (.04 + (off / 6) ** 2) * (200 if wrong else 1)
+                    return cost[i]
+                best, back, heap = {ends[0]: 0}, {}, [(0, ends[0])]
+                while heap:
+                    d, n = heapq.heappop(heap)
+                    if n == ends[1]:
+                        break
+                    if d > best[n]:
+                        continue
+                    for i in out[n]:
+                        t, v = edges[i][1], d + price(i)
+                        if v < best.get(t, 1e18):
+                            best[t], back[t] = v, i
+                            heapq.heappush(heap, (v, t))
+                path, n = [], ends[1]
+                while n != ends[0] and n in back:
+                    path.insert(0, back[n])
+                    n = edges[back[n]][0]
+                if n != ends[0] or len(path) < 2:
+                    continue
+                laid = LineString([c for i in path for c in edges[i][2].coords])
+                gap = np.mean([part.distance(laid.interpolate(t, normalized=True)) for t in np.linspace(0, 1, 40)])
+                if gap > 20 or any(edges[i][4] for i in path):
+                    print("bus route set aside:", b["line"], b["sign"], round(gap, 1), sum(edges[i][4] for i in path))
+                    continue
+                k = len(routes)
+                routes.append([b["line"], b["way"], b["sign"], b["trips"],
+                               [v for i in path for v in place[edges[i][0]]] + list(place[edges[path[-1]][1]])])
+                for name, lon, lat in b["stops"]:
+                    q = self.project(Point(lon, lat))
+                    i = min(path, key=lambda i: edges[i][2].distance(q))
+                    f, t, g, r, _ = edges[i]
+                    lo, hi = half[f] + 9, g.length - half[t] - 5
+                    if g.distance(q) > 28 or hi < lo:
+                        continue
+                    s = min(hi, max(lo, g.project(q)))
+                    near = next((p for p in poles if p["i"] == i and abs(p["s"] - s) < 13), None)
+                    if near:
+                        near["r"] |= {k}
+                    else:
+                        poles.append({"i": i, "s": s, "name": name, "r": {k}})
+        stops = []
+        for p in poles:
+            _, _, g, r, _ = edges[p["i"]]
+            u, v = g.interpolate(max(0, p["s"] - 1)), g.interpolate(p["s"] + 1)
+            a = math.atan2(v.y - u.y, v.x - u.x)
+            o, c = r["w"] / 2 + .8, g.interpolate(p["s"])
+            x, z = c.x - math.sin(a) * o, c.y + math.cos(a) * o
+            stops.append([round(x, 1), round(z, 1), round(math.degrees(a)) % 360, p["name"], sorted(p["r"])])
+            named = sorted({routes[k][0] for k in p["r"]}, key=int)
+            self.tile(x, z)["f"].append(self.rel(x, z) + [round(math.degrees(a) + 180) % 360, "bus", " ".join(named)])
+        self.lines = {"routes": routes, "stops": stops}
+        self.stats |= {"bus_lines": len({r[0] for r in routes}), "bus_routes": len(routes)}
+        return len(stops)
 
     def trees(self, rtree):
         """Every tree of the two censuses, with its height and kind of crown."""
@@ -779,6 +877,7 @@ class Builder:
         (out / "roads.json").write_text(dump(net))
         self.stats |= {"roads": len(net), "road_km": round(sum(r["line"].length for r in self.net) / 1000, 1),
                        "widths_measured": sum(r["measured"] for r in self.net)}
+        (out / "buses.json").write_text(dump(self.lines))
         parks = [flat(p.exterior) for p in polys(self.layers["park"].simplify(1)) if p.area > 150]
         (out / "index.json").write_text(dump({
             "name": self.cfg["name"], "release": self.release, "tile": TILE, "spawn": self.spawn(),

@@ -14,13 +14,20 @@
   <div id="where"><strong id="street"></strong><span id="hood"></span></div>
   <div id="clock"></div>
   <canvas id="mini" width="300" height="300" aria-label="Mini-carte"></canvas>
-  <div id="ride" hidden><strong id="speed">0</strong><span>km/h</span><em id="kind"></em></div>
+  <div id="ride" hidden><div id="dial"><strong id="speed">0</strong><span>km/h</span></div><em id="kind"></em><meter id="wear" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="État du véhicule"></meter></div>
+  <meter id="health" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Santé"></meter>
   <div id="hint" role="status"></div>
+</div>
+
+<div id="choice" role="dialog" aria-label="Taxi" hidden>
+  <strong>Taxi</strong>
+  <button id="drive"><kbd>1</kbd> Conduire</button>
+  <button id="hail"><kbd>2</kbd> Être conduit</button>
 </div>
 
 <div id="plan" hidden>
   <canvas id="full"></canvas>
-  <p>Cliquez sur un endroit pour vous y rendre. <kbd>M</kbd> ferme le plan.</p>
+  <p><span id="order">Cliquez sur un endroit pour vous y rendre.</span> Les carrés bleus sont les arrêts de colectivo. <kbd>M</kbd> ferme le plan.</p>
 </div>
 
 <main id="start">
@@ -32,7 +39,7 @@
     <div><dt>Souris</dt><dd>regarder, molette pour zoomer</dd></div>
     <div><dt><kbd>Maj</kbd></dt><dd>courir</dd></div>
     <div><dt><kbd>Espace</kbd></dt><dd>sauter, frein à main</dd></div>
-    <div><dt><kbd>F</kbd></dt><dd>monter, descendre</dd></div>
+    <div><dt><kbd>F</kbd></dt><dd>monter, descendre (à un arrêt, prendre le colectivo)</dd></div>
     <div><dt><kbd>M</kbd></dt><dd>plan du quartier</dd></div>
     <div><dt><kbd>T</kbd></dt><dd>avancer l'heure</dd></div>
     <div><dt><kbd>G</kbd></dt><dd>qualité d'image</dd></div>
