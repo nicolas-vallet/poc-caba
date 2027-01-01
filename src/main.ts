@@ -10,6 +10,7 @@ import { type BusStop, BusNetwork } from './vehicles/buses';
 import { BUS, destination } from './vehicles/models';
 import { touchCircle } from './vehicles/physics';
 import { StreetGraph } from './vehicles/graph';
+import { Horns } from './vehicles/horn';
 import { Traffic } from './vehicles/traffic';
 import { City } from './world/city';
 import { Effects } from './world/effects';
@@ -41,6 +42,8 @@ async function start(): Promise<void> {
   const network = new BusNetwork(city.buses, graph);
   const traffic = new Traffic(graph, fleet, Math.random, network);
   const effects = new Effects();
+  const horns = new Horns();
+  traffic.onHonk = (v, long) => { if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 140) horns.blow(v, long ? 0.8 : 0.28); };
   fleet.keepClear = (x, z) => network.stops.some((s) => Math.abs(s.x - x) < 15 && Math.abs(s.z - z) < 15 && Math.hypot(s.x - x, s.z - z) < 15);
   const people = new People(graph);
   people.height = (x, z) => city.height(x, z);
@@ -178,6 +181,7 @@ async function start(): Promise<void> {
   });
   $('play').addEventListener('click', () => {
     playing = true;
+    horns.start();
     $('start').hidden = true;
     $('hud').hidden = false;
     ($('play') as HTMLButtonElement).blur();
@@ -291,6 +295,10 @@ async function start(): Promise<void> {
       }
       if (!seat && !city.inside(at.x + Math.cos(at.heading) * 6, at.z + Math.sin(at.heading) * 6)) say('Limite de la zone : la suite de la ville viendra plus tard', now);
     }
+    // The horn sounds as long as the key is down; those in front hurry.
+    const horn = playing && !planOpen && riding && !seat && player.health > 0 && (input.held('KeyH') || input.hit('KeyH')) ? riding : null;
+    horns.hold(horn);
+    if (horn) traffic.honk(horn);
     input.endFrame();
     if (!planOpen) traces(dt);
     if (player.health <= 0 && !faint) faint = now + 2200;
@@ -380,6 +388,7 @@ async function start(): Promise<void> {
       }
     }
     effects.update(dt, renderer.domElement.height);
+    horns.update(camera);
     picture.render(dt);
   };
 
@@ -390,7 +399,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, people, graph, network, effects, picture, camera, player, board, get seat() { return seat; }, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, people, graph, network, effects, picture, camera, player, board, get seat() { return seat; }, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

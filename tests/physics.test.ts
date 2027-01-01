@@ -53,6 +53,19 @@ describe.each(Object.keys(SPECS) as VehicleKind[])('%s', (kind) => {
   });
 });
 
+describe('the answer of a car', () => {
+  it('turns the nose within a third of a second', () => {
+    const s = start(14);
+    for (let i = 0; i < 36; i++) stepVehicle(s, SPECS.auto, { throttle: 0.2, steer: 1, handbrake: false }, DT);
+    expect(s.heading * 57.3).toBeGreaterThan(6.5);
+  });
+  it('stops from 58 km/h within 15 m', () => {
+    const s = start(16);
+    for (let i = 0; i < 600 && forward(s) > 0.3; i++) stepVehicle(s, SPECS.auto, { throttle: -1, steer: 0, handbrake: false }, DT);
+    expect(s.x).toBeLessThan(15);
+  });
+});
+
 describe('contacts', () => {
   it('keep momentum between two vehicles', () => {
     const a = { ...start(10), ...body('auto') }, b = { ...resting(4, 0.5, 1), ...body('colectivo') };

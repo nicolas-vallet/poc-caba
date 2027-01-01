@@ -20,12 +20,15 @@ npm run build    # site statique dans dist/
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
+| H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
 | T | avancer l'heure de 2 h |
 | G | qualité d'image : basse, moyenne, haute |
 
 Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés ou en circulation se conduisent aussi.
 
 Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
+
+Au klaxon, ceux qui précèdent accélèrent jusqu'à la limite (60 km/h en avenue, 40 en rue), se serrent et contournent ce qui bloque leur file s'il y a une autre voie. Ils ne grillent pas les feux et n'entrent pas dans un carrefour dont la sortie est pleine. Les autres conducteurs klaxonnent aussi, mais seulement derrière un véhicule arrêté sans raison, à deux au plus, et pas dans une file qui attend un feu. Les sons sont **calculés** par le jeu, sans enregistrement.
 
 Attendre à un arrêt fait venir un colectivo d'une des lignes qui le desservent. On y voyage assis, côté fenêtre ; la souris tourne la tête.
 
