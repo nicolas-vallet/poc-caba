@@ -85,6 +85,10 @@ export class TaxiJob {
     this.still = this.timer = 0;
   }
 
+  private side: -1 | 1 = 1;
+  /** Puts the passenger back on the seat of a taxi whose model was made anew. */
+  reseat(): void { if ((this.stage === 'ride' || this.stage === 'refused') && this.client) this.onSeat(this.client, this.side); }
+
   /** A shock felt in the taxi, m/s. */
   shock(dv: number): void {
     if (this.stage !== 'ride' || dv < 1 || this.shaken > 0) return;
@@ -167,6 +171,7 @@ export class TaxiJob {
     this.mood = 1;
     this.still = 0;
     this.stage = 'ride';
+    this.side = side;
     this.onSeat(w, side);
     this.onSay(`« Buenas, a ${trip.name}, por favor. »`, 6000);
   }

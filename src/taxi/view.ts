@@ -46,7 +46,7 @@ export class TaxiView {
     $('dest').textContent = j.trip ? `${j.trip.name}, ${j.left >= 1000 ? `${(j.left / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(j.left / 10) * 10} m`}` : '';
     $('mood').hidden = !j.trip;
     ($('mood') as HTMLMeterElement).value = j.mood;
-    $('cash').textContent = `Caisse ${pesos(j.cash)}, ${j.rides} course${j.rides > 1 ? 's' : ''}`;
+    $('cash').textContent = `En poche ${pesos(j.cash)}, ${j.rides} course${j.rides > 1 ? 's' : ''}`;
   }
 
   overlay(): Overlay | undefined {

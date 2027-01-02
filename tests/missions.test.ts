@@ -162,7 +162,7 @@ describe('the saved game', () => {
     const p = new Progress(memory());
     p.earn(1000);
     const good = p.export();
-    for (const t of ['', 'hola', '{}', good.slice(0, -4), good.replace('1000', '-5'), good.replace('1000', '"x"'), good.replace('"version":1', '"version":9'), good.replace('{}', '{"<b>":{"done":1,"best":1}}')]) expect(p.import(t), t).toBeTruthy();
+    for (const t of ['', 'hola', '{}', good.slice(0, -4), good.replace('1000', '-5'), good.replace('1000', '"x"'), good.replace('"version":2', '"version":9'), good.replace('{}', '{"<b>":{"done":1,"best":1}}')]) expect(p.import(t), t).toBeTruthy();
     expect(p.export()).toBe(good);
   });
   it('lives without storage', () => {

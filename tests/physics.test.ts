@@ -54,15 +54,25 @@ describe.each(Object.keys(SPECS) as VehicleKind[])('%s', (kind) => {
 });
 
 describe('the answer of a car', () => {
-  it('turns the nose within a third of a second', () => {
+  it('turns the nose within a sixth of a second', () => {
     const s = start(14);
-    for (let i = 0; i < 36; i++) stepVehicle(s, SPECS.auto, { throttle: 0.2, steer: 1, handbrake: false }, DT);
-    expect(s.heading * 57.3).toBeGreaterThan(6.5);
+    for (let i = 0; i < 20; i++) stepVehicle(s, SPECS.auto, { throttle: 0.2, steer: 1, handbrake: false }, DT);
+    expect(s.heading * 57.3).toBeGreaterThan(4.5);
   });
-  it('stops from 58 km/h within 15 m', () => {
+  it('stops from 58 km/h within 11 m', () => {
     const s = start(16);
     for (let i = 0; i < 600 && forward(s) > 0.3; i++) stepVehicle(s, SPECS.auto, { throttle: -1, steer: 0, handbrake: false }, DT);
-    expect(s.x).toBeLessThan(15);
+    expect(s.x).toBeLessThan(11);
+  });
+  it('reaches 50 km/h in less than two and a half seconds', () => {
+    const s = start();
+    for (let i = 0; i < 300; i++) stepVehicle(s, SPECS.auto, { throttle: 1, steer: 0, handbrake: false }, DT);
+    expect(forward(s) * 3.6).toBeGreaterThan(50);
+  });
+  it('still turns while braking flat out', () => {
+    const s = start(16);
+    for (let i = 0; i < 90; i++) stepVehicle(s, SPECS.auto, { throttle: -1, steer: 1, handbrake: false }, DT);
+    expect(s.heading).toBeGreaterThan(0.2);
   });
 });
 

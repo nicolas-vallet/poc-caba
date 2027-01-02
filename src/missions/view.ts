@@ -75,5 +75,5 @@ export class MissionView {
   }
 
   /** Words for the end of a mission. */
-  static paid(title: string, pay: number, cash: number): string { return `${title} : ${pesos(pay)} de plus. Caisse ${pesos(cash)}`; }
+  static paid(title: string, pay: number, cash: number): string { return `${title} : ${pesos(pay)} de plus. En poche ${pesos(cash)}`; }
 }

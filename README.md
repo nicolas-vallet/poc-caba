@@ -19,10 +19,11 @@ npm run build    # site statique dans dist/
 | Espace | sauter, frein à main |
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
-| E | parler à quelqu'un qui a du travail, continuer un dialogue |
+| E | parler à quelqu'un qui a du travail, continuer un dialogue ; au volant devant un garage, faire réparer ; à pied devant une banque, ouvrir le guichet |
 | P | partie : missions, sauvegarde, test de fluidité |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
 | H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
+| N | au volant : allumer ou éteindre les phares (ils s'allument seuls la nuit et sous la pluie) |
 | B | au volant d'une ambulance ou d'un camion de pompiers : gyrophare et sirène |
 | L | au volant d'un taxi : libre ou hors service |
 | T | avancer l'heure de 2 h |
@@ -33,11 +34,20 @@ Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo, ambulance, 
 
 Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
 
+Les véhicules sont **bien plus vifs que dans la réalité**, pour le plaisir de conduire : une voiture passe de 0 à 50 km/h en 2,2 s et s'arrête depuis 50 km/h en 7,4 m. Les réglages sont dans `src/vehicles/specs.ts` et en tête de `src/vehicles/physics.ts`. La nuit, les surfaces renvoient moins de lumière que le jour, pour que les phares n'éblouissent pas.
+
 Au klaxon, ceux qui précèdent accélèrent jusqu'à la limite (60 km/h en avenue, 40 en rue), se serrent et contournent ce qui bloque leur file s'il y a une autre voie. Ils ne grillent pas les feux et n'entrent pas dans un carrefour dont la sortie est pleine. Les autres conducteurs klaxonnent aussi, mais seulement derrière un véhicule arrêté sans raison, à deux au plus, et pas dans une file qui attend un feu. Les sons sont **calculés** par le jeu, sans enregistrement.
 
 Attendre à un arrêt fait venir un colectivo d'une des lignes qui le desservent. On y voyage assis, côté fenêtre ; la souris tourne la tête.
 
 Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuages, pluie, orage, puis pampero (vent froid du sud-ouest après l'orage) ou sudestada (vent du sud-est et longue pluie). La pluie mouille les rues, forme des flaques (surtout dans les caniveaux, le long des trottoirs) et réduit l'adhérence ; le vent penche les arbres et déporte surtout les deux-roues. Les éclairs sont supprimés si le système demande de réduire les animations.
+
+## Garages et banques
+
+Les garages (clé orange) et les banques (`$` vert) sont sur le plan, sur la mini-carte et dans la rue, sous un rond de même couleur.
+
+- **Garage** : s'arrêter près du cercle orange, puis E. En deux secondes et demie, le véhicule redevient neuf : carrosserie, vitres, lampes, direction, moteur. Le prix suit les dégâts, jusqu'à 60.000 pesos pour une voiture, 35.000 pour une moto, 125.000 pour un colectivo. Il se paie en liquide, puis sur le compte en banque. Un véhicule en feu n'est pas accepté, et un moteur mort n'amène plus personne au garage.
+- **Banque** : à pied devant la porte, E ouvre le guichet : tout déposer, retirer 50.000 pesos, tout retirer. Après un accident mortel, **l'argent en poche est perdu, celui de la banque reste**.
 
 ## Hôpitaux et ambulances
 
@@ -60,7 +70,7 @@ Le feu va **12 fois plus vite** que dans la réalité (`PACE` dans `fuels.ts`), 
 
 ## Chauffeur de taxi
 
-Au volant d'un taxi, des passants au bord du trottoir lèvent le bras (flèche jaune, point jaune sur la mini-carte). S'arrêter près de l'un d'eux le fait monter ; il donne un carrefour ou un lieu réel du quartier, et le chemin qui respecte les sens uniques se dessine sur les cartes. S'arrêter dans le cercle jaune fait payer la course. Les chocs et les longs détours usent la patience du client : à bout, il descend sans payer. La caisse est gardée dans le navigateur.
+Au volant d'un taxi, des passants au bord du trottoir lèvent le bras (flèche jaune, point jaune sur la mini-carte). S'arrêter près de l'un d'eux le fait monter ; il donne un carrefour ou un lieu réel du quartier, et le chemin qui respecte les sens uniques se dessine sur les cartes. S'arrêter dans le cercle jaune fait payer la course. Les chocs et les longs détours usent la patience du client : à bout, il descend sans payer. L'argent gagné est gardé dans le navigateur.
 
 Le taximètre applique le tarif officiel (décret 373/26 de la Ville), dans `src/taxi/fare.ts` :
 
@@ -83,7 +93,7 @@ Les gens qui ont du travail sont des ronds rouges à lettre sur les cartes. On l
 
 Une mission est un fichier de `src/missions/files/` : des lieux désignés par une rue, un coin et une distance, des personnages, des véhicules et des étapes (`board` monter, `drive` conduire, `tail` suivre sans se faire voir, `talk` parler, `phone` téléphoner). Le format est décrit dans `src/missions/script.ts`. `npm test` vérifie que chaque nom existe, que chaque lieu est sur la carte et qu'un camion peut s'y rendre. Une nouvelle mission s'ajoute à la liste dans `src/main.ts`.
 
-La caisse, commune au taxi et aux missions, et les missions réussies sont gardées dans le navigateur. La touche P permet de les copier, de les télécharger et de les reprendre ailleurs.
+L'argent en poche, commun au taxi et aux missions, le compte en banque et les missions réussies sont gardés dans le navigateur. La touche P permet de les copier, de les télécharger et de les reprendre ailleurs.
 
 **Test de fluidité** (touche P) : même lieu, même heure et même temps, dans les trois qualités, pendant 40 secondes environ. Le résultat est un texte à copier. « Un poursuivant » est le coût de la physique d'un véhicule de plus, sans la réflexion de son conducteur, qui n'existe pas encore.
 
@@ -97,6 +107,7 @@ La caisse, commune au taxi et aux missions, et les missions réussies sont gard�
 | Cyclistes | **Inventés** : nombre, allure, vélos et trajets. Ils ne roulent que sur les pistes ci-dessus : dans les deux sens dans les rues, dans le sens de la circulation sur les avenues, selon les données de la Ville. Dans une rue, ils font demi-tour là où la piste s'arrête, et sont moins nombreux la nuit et sous la pluie (**supposé**) |
 | Grilles des places, terrains de jeu et de sport | OpenStreetMap pour l'emplacement ; jeux, bancs et lignes **inventés** |
 | Hôpitaux : nom, adresse, bâtiment | OpenStreetMap, Overture et la Ville. Guardia attestée pour l'Italiano (Gascón 450) et le Güemes (Acuña de Figueroa 1240), **supposée** pour le Franchin et le Naval. Le Güemes prend les 21 étages relevés à ses portes, sur toute son emprise (**approximatif**) ; son héliport est réel |
+| Garages et banques : nom, adresse, métier | Overture Maps (confiance d'au moins 0,6), gardés seulement si la rue de leur adresse passe devant. Certains ont pu fermer ou changer de nom. La porte exacte est **estimée** ; prix, durée des réparations et ouverture jour et nuit sont **inventés** |
 | Portes, enseignes des hôpitaux, places d'ambulances | **Inventées**, près de l'adresse réelle |
 | Casernes des bomberos : nom, adresse, position | Jeu de données de la Ville (7 casernes autour d'Almagro). L'engin part de la plus proche ; son temps de trajet est **raccourci** |
 | Feu : puissance, durée, seuils d'inflammation | Ordres de grandeur d'essais publiés pour les voitures ; **estimés** pour les autres véhicules, les arbres, le mobilier et les commerces (`src/fire/fuels.ts`) |
@@ -134,6 +145,7 @@ tools/build_map.py        en fait des tuiles de 250 m dans public/map/
 tools/decor.py            place le décor des rues et des places
 tools/hospitals.py        hôpitaux : bâtiments, portes, places d'ambulances
 tools/fire_stations.py    casernes de pompiers autour de la zone
+tools/services.py         garages et banques de la zone
 tools/areas.json          zones : nom, emprise, point de départ
 src/map/                  format des tuiles, projection, réseau de rues
 src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, météo, image finale

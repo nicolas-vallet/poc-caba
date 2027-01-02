@@ -679,6 +679,8 @@ export class Rig {
     const b = body(kind, paint, true, line, this.spec);
     if (kind === 'bici') b.solid.push(...cranks().map((g) => g.rotateZ(-0.65).translate(CRANK.x, CRANK.y, 0)));
     this.shell = mergeGeometries(b.solid.map(flat));
+    const lamps = this.shell.attributes.aSurf;
+    for (let i = 0; i < lamps.count; i++) { const e = lamps.getZ(i); if (e === EMIT.headlight) lamps.setZ(i, EMIT.ownHead); else if (e === EMIT.tail) lamps.setZ(i, EMIT.ownTail); }
     const m = new THREE.Mesh(this.shell, materials.vehicle);
     m.castShadow = m.receiveShadow = true;
     this.tilt.add(m);

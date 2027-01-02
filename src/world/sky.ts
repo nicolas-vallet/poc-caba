@@ -182,8 +182,8 @@ export class Sky {
 
     const e = world.uEmit.value, blink = (g: 0 | 1, st: number, r: number, gr: number, b: number, at: number) =>
       e[at].setRGB(r, gr, b).multiplyScalar(signalState(this.time, g) === st ? 5 : 0.02);
-    e[EMIT.headlight].setRGB(1, 0.94, 0.82).multiplyScalar(0.5 + 5 * n + 2 * Math.min(1, w.rain * 2) * (1 - n));
-    e[EMIT.tail].setRGB(1, 0.03, 0.02).multiplyScalar(0.15 + 3 * n + Math.min(1, w.rain * 2) * (1 - n));
+    e[EMIT.headlight].setRGB(1, 0.94, 0.82).multiplyScalar(0.5 + 2.6 * n + 2 * Math.min(1, w.rain * 2) * (1 - n));
+    e[EMIT.tail].setRGB(1, 0.03, 0.02).multiplyScalar(0.15 + 1.9 * n + Math.min(1, w.rain * 2) * (1 - n));
     e[EMIT.lamp].setRGB(1, 0.9, 0.74).multiplyScalar(12 * n);
     e[EMIT.ledSign].setRGB(1, 0.45, 0.08).multiplyScalar(1.1 + 1.6 * n);
     e[EMIT.sign].setRGB(1, 0.85, 0.5).multiplyScalar(0.1 + 1.6 * n);

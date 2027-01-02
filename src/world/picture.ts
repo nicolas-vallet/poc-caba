@@ -156,8 +156,8 @@ export class Picture {
     if (this.ao) this.ao.enabled = wet || this.ao.uniforms.uShade.value > 0;
     world.uMirror.value = this.ao?.enabled ? 1 : 0;
     if (!this.composer) return this.renderer.render(this.scene, this.camera);
-    this.bloom!.strength = 0.06 + 0.1 * world.uNight.value;
-    this.bloom!.threshold = 1.35 - 0.12 * world.uNight.value;
+    this.bloom!.strength = 0.06 + 0.04 * world.uNight.value;
+    this.bloom!.threshold = 1.35;
     if (this.ao?.enabled) {
       const u = this.ao.uniforms, h = Math.tan((this.camera.fov * Math.PI) / 360);
       u.tDepth.value = this.composer.readBuffer.depthTexture;

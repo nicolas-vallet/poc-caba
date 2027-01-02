@@ -30,7 +30,7 @@ export function crumple(g: THREE.BufferGeometry, dents: readonly Dent[]): void {
       p.setXYZ(i, x + d.dx * d.depth * w, y - Math.abs(d.depth) * 0.12 * w, z + d.dz * d.depth * w);
       if (w < 0.3) continue;
       const emit = s.getZ(i);
-      if (emit === EMIT.headlight || emit === EMIT.tail) { s.setXYZ(i, 0.6, 0, 0); c.setXYZ(i, c.getX(i) * 0.3, c.getY(i) * 0.3, c.getZ(i) * 0.3); continue; }
+      if (emit === EMIT.headlight || emit === EMIT.tail || emit === EMIT.ownHead || emit === EMIT.ownTail) { s.setXYZ(i, 0.6, 0, 0); c.setXYZ(i, c.getX(i) * 0.3, c.getY(i) * 0.3, c.getZ(i) * 0.3); continue; }
       const rub = Math.min(1, (w - 0.3) * 1.6) * (0.55 + 0.45 * bump(x * 2, y * 3, z * 2));
       if (rub <= 0) continue;
       c.setXYZ(i, c.getX(i) * (1 - rub) + 0.13 * rub, c.getY(i) * (1 - rub) + 0.125 * rub, c.getZ(i) * (1 - rub) + 0.12 * rub);
@@ -65,6 +65,8 @@ export class Damage {
   health = 1;
   bend = 0;
   readonly dents: Dent[] = [];
+
+  mend(): void { this.health = 1; this.bend = 0; this.dents.length = 0; }
 
   get power(): number { return this.health <= 0 ? 0 : 0.35 + 0.65 * Math.min(1, this.health * 1.25); }
 

@@ -2,11 +2,13 @@ import type { VehicleSpec } from './specs';
 
 const G = 9.81;
 /** How fast the front wheels turn, rad/s: towards the wanted angle, and back to straight. */
-const TURN = 3.5, BACK = 5.6;
+const TURN = 6.5, BACK = 9.5;
 /** The body answers the wheel more readily than its true inertia would allow. */
-const NIMBLE = 1.5;
-/** Extra grip along the tyre, for braking only. */
-const BITE = 1.1;
+const NIMBLE = 2.6;
+/** Extra grip along the tyre, for braking and for pulling away. */
+const BITE = 1.18;
+/** What braking or accelerating flat out leaves for turning, as a share of the grip: the wheel always answers. */
+const KEEP = 0.7;
 
 export interface VehicleState {
   /** Centre of the vehicle. */
@@ -71,6 +73,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** Share of a tyre's grip used sideways at a slip angle: climbs, peaks near 10°, then slides. */
 const cornering = (slip: number) => -Math.sin(1.45 * Math.atan(11 * slip));
 
+/** Grip left for turning once `along` is spent on the engine or the brakes. */
+const left = (n: number, along: number) => n * Math.sqrt(Math.max(KEEP * KEEP, 1 - (along / (n * BITE)) ** 2));
+
 /**
  * One step of a two-axle model with real tyres: grip follows the load on each axle, and what
  * is spent on braking or accelerating is lost for turning. Keep dt at 1/60 s or less.
@@ -95,11 +100,11 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt:
     lf += clamp(b * share, -nf * BITE, nf * BITE);
     lr += clamp(b * (1 - share), -nr * BITE, nr * BITE);
   };
-  if (c.throttle !== 0 && v > 0.3 && Math.sign(c.throttle) !== Math.sign(f)) stop(spec.brake * BITE * Math.abs(c.throttle), load);
+  if (c.throttle !== 0 && v > 0.3 && Math.sign(c.throttle) !== Math.sign(f)) stop(spec.brake * Math.abs(c.throttle), load);
   else if (c.throttle !== 0) {
     const top = c.throttle > 0 ? spec.topSpeed : spec.reverseSpeed;
     const push = spec.accel * c.throttle * cond.power * Math.max(0, 1 - (v / top) ** 2);
-    if (spec.drive === 'front') lf += clamp(push, -nf, nf); else lr += clamp(push, -nr, nr);
+    if (spec.drive === 'front') lf += clamp(push, -nf * BITE, nf * BITE); else lr += clamp(push, -nr * BITE, nr * BITE);
   } else stop(0.45 + 0.03 * v, 0.5);
   let hold = 1;
   if (c.handbrake) {
@@ -111,8 +116,8 @@ export function stepVehicle(s: VehicleState, spec: VehicleSpec, c: Controls, dt:
   const a = L * (1 - spec.front), b = L * spec.front, cs = Math.cos(s.steer), sn = Math.sin(s.steer);
   const side = r + s.spin * a, lat = -sn * f + cs * side, lon = cs * f + sn * side;
   const sf = Math.atan2(lat, Math.max(Math.abs(lon), 3)), sr = Math.atan2(r - s.spin * b, Math.max(v, 3));
-  const yf = cornering(sf) * Math.sqrt(Math.max(0.04 * nf * nf, nf * nf - lf * lf));
-  const yr = cornering(sr) * Math.sqrt(Math.max(0.04 * nr * nr, nr * nr - lr * lr)) * hold * 1.06;
+  const yf = cornering(sf) * left(nf, lf);
+  const yr = cornering(sr) * left(nr, lr) * hold * 1.06;
   const [pushed, blown] = air.windX || air.windZ ? windPush(s, spec, air) : [0, 0];
   const ahead = lf * cs - yf * sn + lr + pushed, front = yf * cs + lf * sn, across = front + yr + blown;
 

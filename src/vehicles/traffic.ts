@@ -863,7 +863,7 @@ export class Traffic {
       }
     this.beams.count = n;
     this.beams.instanceMatrix.needsUpdate = true;
-    (this.beams.material as THREE.MeshBasicMaterial).opacity = 0.34 * night.value;
+    (this.beams.material as THREE.MeshBasicMaterial).opacity = 0.17 * night.value;
   }
 }
 
