@@ -41,13 +41,15 @@ export class Vehicle implements VehicleState, Solid {
   /** How far it has burnt, 0 … 1, and how much it has sunk on its rims. */
   burnt = 0;
   sunk = 0;
+  /** Metres driven by the player. */
+  ran = 0;
   /** Set while the computer drives. */
   driver: Driver | null = null;
   readonly damage = new Damage();
   mesh: THREE.Mesh;
   readonly spec;
 
-  constructor(readonly kind: VehicleKind, readonly paint: number, public x: number, public z: number, public heading: number, readonly lit = false, readonly line: string | null = null) {
+  constructor(readonly kind: VehicleKind, readonly paint: number, public x: number, public z: number, public heading: number, public lit = false, readonly line: string | null = null) {
     this.spec = specOf(kind, paint);
     this.mesh = parkedMesh(kind, paint, lit, line);
     this.place();
@@ -247,16 +249,29 @@ export class Fleet {
       for (const c of o ? strip(o, level) : []) c.removeFromParent();
   }
 
-  /** Makes a vehicle as good as new. What it carried inside has to get back in: see Rig.seat and Rig.passenger. */
-  repair(v: Vehicle): void {
-    v.damage.mend();
-    v.burnt = v.sunk = 0;
+  private remesh(v: Vehicle): void {
     const old = v.mesh;
     v.mesh = parkedMesh(v.kind, v.paint, v.lit, v.line);
     v.mesh.visible = old.visible;
     this.group.remove(old);
     this.group.add(v.mesh);
     if ((old.userData as Look).own) { old.userData.near.dispose(); old.userData.far.dispose(); }
+    v.place(this.city.height(v.x, v.z));
+  }
+
+  /** Lights on with people inside, or off and empty. A burnt body stays as it is. */
+  occupy(v: Vehicle, lit: boolean): void {
+    if (v.lit === lit || v.burnt) return;
+    v.lit = lit;
+    this.remesh(v);
+    if (v.damage.dents.length) this.wound(v, v.damage.dents);
+  }
+
+  /** Makes a vehicle as good as new. What it carried inside has to get back in: see Rig.seat and Rig.passenger. */
+  repair(v: Vehicle): void {
+    v.damage.mend();
+    v.burnt = v.sunk = 0;
+    this.remesh(v);
     if (v.rig) {
       this.group.remove(v.rig.group);
       v.rig.dispose();
@@ -295,6 +310,7 @@ export class Fleet {
     let felt = 0;
     if (me && controls) {
       const { x, z } = me;
+      me.ran += Math.abs(me.speed) * dt;
       stepVehicle(me, me.spec, controls, dt, me.damage, this.air(Math.abs(me.speed)));
       if (!this.city.ready(me.x, me.z) || !this.city.inside(me.x, me.z)) { me.x = x; me.z = z; me.vx = me.vz = me.spin = 0; }
     }

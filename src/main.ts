@@ -8,6 +8,9 @@ import { reach } from './fire/fuels';
 import { Soot } from './fire/soot';
 import { FireSound } from './fire/sound';
 import { Input } from './input';
+import { Display } from './interior/display';
+import { Interior } from './interior/interior';
+import { RearView } from './interior/mirror';
 import cola from './missions/files/la-cola.json';
 import entrega from './missions/files/la-entrega.json';
 import quema from './missions/files/la-quema.json';
@@ -16,6 +19,7 @@ import { LawView } from './law/view';
 import { type Me, Missions } from './missions/missions';
 import type { Mission } from './missions/script';
 import { MissionView } from './missions/view';
+import { Eyes } from './player/eyes';
 import { People, type Walker } from './player/people';
 import { Blood, Rescue } from './player/rescue';
 import { Figure, Player, RADIUS } from './player/player';
@@ -31,7 +35,7 @@ import { Menu } from './ui/menu';
 import { ServiceView } from './ui/services';
 import { Fleet, Vehicle } from './vehicles/fleet';
 import { type BusStop, BusNetwork } from './vehicles/buses';
-import { BUS, destination } from './vehicles/models';
+import { BUS, destination, occupants } from './vehicles/models';
 import { touchCircle } from './vehicles/physics';
 import { along, progress, StreetGraph } from './vehicles/graph';
 import { Horns } from './vehicles/horn';
@@ -211,6 +215,31 @@ async function start(): Promise<void> {
   const rider = new Figure();
   const input = new Input(canvas);
   const chase = new ChaseCamera(camera);
+  // Through the player's own eyes: key V. A passenger starts inside, whatever the view on foot.
+  const eyes = new Eyes(), display = new Display(), rear = new RearView();
+  let first = false, outside = false, interior: Interior | null = null;
+  const inside = () => (seat ? !outside : first) && !bench;
+  const plane = (near: number) => { if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); } };
+  /** Puts the detailed cabin in place when it is looked at, and takes it away. */
+  const furnish = () => {
+    const v = riding, rig = v?.rig, host = rig && !seat ? rig.tilt : v && seat && v.kind === 'taxi' ? v.mesh : null, want = inside() && host;
+    if (interior && (!want || interior.vehicle !== v || interior.host !== host)) { interior.dispose(); interior = null; }
+    if (want && !interior) interior = new Interior(v!, host, rig && !seat ? rig.hull : v!.mesh, display, rear, !seat);
+    // The plain panes of a bus hide what is outside; from the street they are needed.
+    if (v && seat && v.kind !== 'taxi') for (const o of v.mesh.children) if (o.name === 'glass') o.userData.off = inside();
+    player.figure.own(inside(), false);
+    rider.own(inside(), inside());
+    player.facing = inside() && !riding ? chase.yaw : null;
+    plane(inside() ? 0.05 : 0.2);
+  };
+  const toggleView = () => {
+    if (seat) { outside = !outside; chase.yaw = riding!.heading; return; }
+    first = !first;
+    if (riding) { if (!first) chase.yaw = riding.heading + eyes.yaw; eyes.rest(); } else eyes.rest(first ? Math.min(0.5, chase.pitch - 0.2) : 0);
+    if (!first) chase.pitch = 0.24;
+    eyes.zoom = 1;
+    say(first ? 'Vue à la première personne' : 'Vue à la troisième personne');
+  };
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 75, 0.5, 0.85, 0.4);
   scene.add(city.group, fleet.group, traffic.group, people.group, cyclists.group, effects.group, falling.group, flames.group, brigade.group, life.group, taxi.group, errand.group, counter.group, rescue.group, blood.mesh, watch.group, props.group, player.figure.group, beam, beam.target);
@@ -235,12 +264,28 @@ async function start(): Promise<void> {
   /** The switch of the headlights; null leaves them to the light outside. */
   let lamps: boolean | null = null;
   const lampsOn = () => lamps ?? (night.value > 0.3 || weather.rain > 0.3);
-  const enter = (v: Vehicle) => {
-    // Somebody was driving it: out of the car, and straight to the telephone. A taxi is taken over in agreement.
-    if (v.driver && v.kind !== 'taxi') {
-      const s = Math.sin(v.heading), c = Math.cos(v.heading), w = v.spec.width / 2 + 0.5, crime = law.commit('theft', v.x, v.z, v);
-      if (v.kind !== 'bici') law.victim(crime, people.escape(v.x + s * w + c * 0.4, v.z - c * w + s * 0.4, v.heading - Math.PI / 2));
+  /** Is there somebody at the wheel? A taxi may wait at the kerb with its driver. */
+  const taken = (v: Vehicle) => !!v.driver || (v.kind === 'taxi' && v.lit);
+  /** Everybody in a vehicle the player steals is thrown out, and will tell the police. */
+  const evict = (v: Vehicle) => {
+    const crime = law.commit('theft', v.x, v.z, v), s = Math.sin(v.heading), c = Math.cos(v.heading), bus = v.kind === 'colectivo';
+    // The crew of an ambulance or of a fire engine at work is already out.
+    const out = (v.kind === 'ambulancia' || v.kind === 'autobomba') && v.driver?.hold ? [] : occupants(v.kind, v.paint, v.line), free = (x: number, z: number) => !people.push(x, z, 0.28) && !fleet.push(x, z, 0.28);
+    let n = 0;
+    for (const o of out) {
+      // Through the nearest door: in a bus all are on the pavement side.
+      const i = o.driver ? 0 : n++, door = bus ? BUS.door[i % 2] + ((i >> 1) % 3 - 1) * 0.55 : o.x, apart = v.spec.width / 2 + 0.45 + (bus ? Math.floor(i / 6) * 0.6 : 0);
+      const sides = bus ? [o.driver ? -1 : 1] : [Math.sign(o.z) || 1, -(Math.sign(o.z) || 1)];
+      const at = (k: number): [number, number, number] => [v.x + c * door - s * k * apart, v.z + s * door + c * k * apart, v.heading + k * (Math.PI / 2)], k = sides.find((q) => free(at(q)[0], at(q)[1])) ?? sides[0], [x, z, a] = at(k);
+      law.victim(crime, people.escape(x, z, a + (Math.random() - 0.5) * 0.5, undefined, [o.top, 0x1d2536, o.skin, o.hair]));
     }
+    traffic.forget(v, true);
+    fleet.occupy(v, false);
+    say(out.length > 1 ? `Vous volez ce véhicule : ${out.length} personnes en descendent` : 'Vous volez ce véhicule : son conducteur en descend', performance.now(), 4500);
+  };
+  const enter = (v: Vehicle) => {
+    if (taken(v)) evict(v);
+    eyes.rest();
     riding = lastCar = v;
     lamps = null;
     const rig = fleet.enter(v);
@@ -251,14 +296,12 @@ async function start(): Promise<void> {
   };
   /** Takes a seat; somebody else drives. */
   const board = (v: Vehicle) => {
+    if (v.kind === 'taxi') fleet.occupy(v, true); // one that waited empty at the kerb
     riding = v;
     seat = new Seat(v);
-    getOff = false;
+    getOff = outside = false;
     traffic.keep = v;
     player.figure.group.visible = false;
-    for (const o of v.mesh.children) if (o.name === 'glass') o.userData.off = true;
-    camera.near = 0.06;
-    camera.updateProjectionMatrix();
     if (v.driver) v.driver.hold = v.kind === 'taxi';
     if (v.driver?.bus) {
       v.driver.bus.dwell = Math.max(v.driver.bus.dwell, 2.5);
@@ -267,6 +310,8 @@ async function start(): Promise<void> {
   };
   const leave = () => {
     if (!riding) return;
+    interior?.dispose();
+    interior = null;
     job.drive(null);
     const v = riding, c = Math.cos(v.heading), s = Math.sin(v.heading);
     const w = v.spec.width / 2 + RADIUS + 0.25, l = v.spec.length / 2 + RADIUS + 0.25;
@@ -281,8 +326,6 @@ async function start(): Promise<void> {
       traffic.keep = null;
       traffic.free(v);
       if (v.driver?.bus) v.driver.bus.dwell = Math.max(v.driver.bus.dwell, 2);
-      camera.near = 0.2;
-      camera.updateProjectionMatrix();
       chase.yaw = v.heading;
       seat = null;
     } else fleet.leave(v);
@@ -290,6 +333,7 @@ async function start(): Promise<void> {
     [player.x, player.z] = free;
     player.y = city.height(player.x, player.z);
     player.heading = v.heading;
+    if (first) { chase.yaw = v.heading + (seat ? 0 : eyes.yaw); eyes.rest(); }
     player.speed = 0;
     player.figure.group.visible = true;
   };
@@ -297,6 +341,7 @@ async function start(): Promise<void> {
   const propose = (v: Vehicle | null) => {
     offer = v;
     $('choice').hidden = !v;
+    if (v) $('drive').lastChild!.textContent = taken(v) ? ' Voler le taxi' : ' Conduire';
     if (v) document.exitPointerLock?.();
     if (v?.driver) v.driver.hold = true;
   };
@@ -616,8 +661,12 @@ async function start(): Promise<void> {
         else if (Math.abs(riding.speed) < 4) { quitAt = 0; leave(); }
         else say('Ralentissez pour descendre', now);
       }
+      if (input.hit('KeyV')) toggleView();
       const look = input.look();
-      if (seat) seat.look(look.dx, look.dy); else chase.look(look.dx, look.dy, look.wheel);
+      if (seat && !outside) seat.look(look.dx, look.dy);
+      else if (first && !seat) eyes.look(look.dx, look.dy, look.wheel, riding ? null : (a) => { chase.yaw += a; });
+      else chase.look(look.dx, look.dy, look.wheel);
+      if (inside() && !riding) player.facing = chase.yaw;
       const still = missions.talking || !!services.job || !!services.counter; // one listens standing
       const fwd = still ? 0 : input.axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
       const side = still ? 0 : input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
@@ -688,9 +737,10 @@ async function start(): Promise<void> {
       if (playing && !bench) { missions.update(dt, self()); services.update(dt, at.x, at.z); }
     }
 
+    furnish();
     if (seat) {
       beam.intensity = 0;
-      seat.update(camera, dt);
+      if (outside) { const v = seat.vehicle; chase.update(dt, v.x, city.height(v.x, v.z), v.z, v.spec.camera.distance, v.spec.camera.height * 0.62, v, city.collision); } else seat.update(camera, dt);
     } else if (riding?.rig) {
       const v = riding;
       vehicleY += (city.height(v.x, v.z) - vehicleY) * Math.min(1, dt * 12);
@@ -705,11 +755,12 @@ async function start(): Promise<void> {
       beam.position.set(v.x + cx * f, vehicleY + 0.8, v.z + cz * f);
       beam.target.position.set(v.x + cx * (f + 14), vehicleY, v.z + cz * (f + 14));
       if (v.damage.dents.some((d) => d.x > v.spec.length * 0.3 && d.depth > 0.2)) beam.intensity *= 0.35;
-      chase.update(dt, v.x, vehicleY, v.z, v.spec.camera.distance, v.spec.camera.height * 0.62, v, city.collision);
+      if (interior) { eyes.drive(camera, dt, interior.host, interior.cab.eye, interior.cab.rest, v, v.spec.leans); chase.yaw = v.heading + eyes.yaw; }
+      else chase.update(dt, v.x, vehicleY, v.z, v.spec.camera.distance, v.spec.camera.height * 0.62, v, city.collision);
     } else {
       beam.intensity = 0;
       player.draw();
-      chase.update(dt, player.x, player.y, player.z, 4.2, 1.55, null, city.collision);
+      if (inside()) eyes.walk(camera, player, chase.yaw); else chase.update(dt, player.x, player.y, player.z, 4.2, 1.55, null, city.collision);
     }
     if (shake > 0.002) {
       camera.position.y += Math.sin(now * 0.09) * shake;
@@ -726,7 +777,7 @@ async function start(): Promise<void> {
       e[EMIT.ownHead].setRGB(1, 0.94, 0.82).multiplyScalar(on ? Math.max(1.6, 3.1 * night.value) : 0.02);
       e[EMIT.ownTail].setRGB(1, 0.03, 0.02).multiplyScalar((on ? Math.max(0.8, 2 * night.value) : 0.03) + stops);
     }
-    if (playing && !planOpen) map.drawMini(at.x, at.z, at.heading, chase.yaw, riding ? 0.75 : 1.2, marks(), blazes());
+    if (playing && !planOpen) map.drawMini(at.x, at.z, player.facing ?? at.heading, interior ? at.heading : chase.yaw, riding ? 0.75 : 1.2, marks(), blazes());
     if (now > hudAt) {
       hudAt = now + 120;
       $('street').textContent = city.net.address(at.x, at.z);
@@ -770,6 +821,16 @@ async function start(): Promise<void> {
     soot.update(dt, fires, at.x, at.z);
     horns.update(camera);
     roar.update(dt, horns.output, fires, brigade.jets, [...fleet.all].filter((v) => v.siren && v.damage.health > 0.15), camera.position.x, camera.position.z);
+    if (interior) {
+      const v = interior.vehicle, e = interior.cab.eye, c = Math.cos(v.heading), s = Math.sin(v.heading), h = interior.host;
+      interior.update(planOpen ? 0 : dt, seat ? night.value > 0.3 : lampsOn(), weather.rain, sky.day * (1 - 0.45 * weather.gloom));
+      display.update(dt, () => ({
+        mini: $<HTMLCanvasElement>('mini'), street: $('street').textContent ?? '', clock: $('clock').textContent ?? '', degrees: `${Math.round(weather.temperature(sky.hour))} °C`, speed: Math.abs(v.speed) * 3.6,
+        trip: v.ran / 1000, meter: v.kind === 'taxi' && !seat && job.meter ? String(Math.round(job.meter.total)) : !seat && job.taxi && !job.on ? 'FUERA' : seat ? 'OCUPADO' : 'LIBRE',
+        alarms: [...(fires.burning(v) ? ['¡FUEGO!'] : []), ...(v.damage.health <= 0 ? ['MOTOR PARADO'] : v.damage.health < 0.35 ? ['MOTOR'] : [])],
+      }));
+      if (v.kind !== 'bici') rear.render(renderer, scene, [h, falling.group], v.x + c * e[0], h.getWorldPosition(new THREE.Vector3()).y + Math.min(1.6, e[1]), v.z + s * e[0], v.heading, picture.quality === 'haute' ? 2 : 3);
+    }
     picture.render(dt);
   };
 
@@ -784,7 +845,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, life, camera, player, board, get seat() { return seat; }, job, missions, law, rescue, blood, saved, menu, services, counter, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, life, camera, player, board, get seat() { return seat; }, job, missions, law, rescue, blood, saved, menu, services, counter, horns, sky, chase, eyes, rear, toggleView, get interior() { return interior; }, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

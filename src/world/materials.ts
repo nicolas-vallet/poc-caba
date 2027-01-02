@@ -38,6 +38,8 @@ export const world = {
   /** Seen from above: scorched ground, height of the soot on the walls, and the square covered. See fire/soot.ts. */
   uSootMap: { value: blank as THREE.Texture },
   uSootArea: { value: new THREE.Vector3(0, 0, 0) },
+  /** Glow of the instruments in front of the player: place, and light. */
+  uDash: { value: new THREE.Vector4() },
   uEmit: { value: Array.from({ length: 14 }, () => new THREE.Color(0)) },
 };
 export const night = world.uNight;
@@ -69,12 +71,14 @@ interface Patch {
   over?: boolean;
   /** Things that come and go: what has burnt there did not burn them. */
   clean?: boolean;
+  /** Under the roof of a vehicle, where little of the street lamps gets in. */
+  roofed?: boolean;
   /** Changes `material` before the lights. */
   coat?: string;
 }
 
 /** Adds street lighting and our own surfaces to a standard three.js material. */
-function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
+export function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
   m.customProgramCacheKey = () => p.key;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, world);
@@ -139,7 +143,7 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
           float facing = nW.y > 0.0 ? mix(0.5, 1.0, nW.y) : mix(0.5, 0.18, -nW.y);
           // Lamps mirrored by the film of water
           reflectedLight.indirectSpecular += lamp * lamp * pFilm * 0.32 * fall * uNight;
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * (1.0 - 0.7 * metalnessFactor) * lamp * lamp * 2.4 * fall * facing * uNight * mix(0.6, 1.0, pAO);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * (1.0 - 0.7 * metalnessFactor) * lamp * lamp * 2.4 * fall * facing * uNight * ${p.roofed ? '0.3 * pAO' : 'mix(0.6, 1.0, pAO)'};
           if (uFire[0].w > 0.0) {
             float blaze = 0.0;
             for (int i = 0; i < 4; i++) { vec3 d = uFire[i].xyz - vWorld; float r2 = dot(d, d) + 1.5; blaze += uFire[i].w * (0.18 + 0.82 * max(0.0, dot(nW, d) * inversesqrt(r2))) / r2; }
