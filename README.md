@@ -78,6 +78,7 @@ La qualité d'image commence à « haute » et baisse d'elle-même si la machine
 | Tracé, nom, classe et sens des rues, voies ferrées, parcs | OpenStreetMap, via Overture Maps |
 | Bouches et ascenseurs de subte, vados, paradas de taxi, points et conteneurs verts, panneaux d'affichage, statues et fontaines | Jeux de données de la Ville ; position ramenée au trottoir ou à la pelouse la plus proche. Les codes CPM et PPL du mobilier urbain sont **lus** comme panneau d'affichage et écran lumineux. L'allure des œuvres d'art est **inventée** |
 | Pistes cyclables protégées | Réseau de la Ville, 14,6 km ; placées à gauche du sens de circulation (**supposé**). Celles des avenues ne sont pas dessinées |
+| Cyclistes | **Inventés** : nombre, allure, vélos et trajets. Ils ne roulent que sur les pistes ci-dessus, dans les deux sens : les données de la Ville les disent bidirectionnelles. Ils font demi-tour là où la piste dessinée s'arrête, et sont moins nombreux la nuit et sous la pluie (**supposé**) |
 | Grilles des places, terrains de jeu et de sport | OpenStreetMap pour l'emplacement ; jeux, bancs et lignes **inventés** |
 | Hôpitaux : nom, adresse, bâtiment | OpenStreetMap, Overture et la Ville. Guardia attestée pour l'Italiano (Gascón 450) et le Güemes (Acuña de Figueroa 1240), **supposée** pour le Franchin et le Naval. Le Güemes prend les 21 étages relevés à ses portes, sur toute son emprise (**approximatif**) ; son héliport est réel |
 | Portes, enseignes des hôpitaux, places d'ambulances | **Inventées**, près de l'adresse réelle |

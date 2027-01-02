@@ -533,11 +533,34 @@ function body(kind: VehicleKind, paint: number, lit: boolean, line: string | nul
     p.push(tube([-.1, .3, 0], [-.22, .84, 0], r, colour, P), tube([-.1, .3, 0], [.36, .74, 0], r * 1.15, colour, P), tube([-.19, .7, 0], [.34, .82, 0], r, colour, P), tube([.38, .7, 0], [.32, .97, 0], r, colour, P));
     p.push(tube([.35, .99, -.28], [.34, .98, 0], .012, CHROME, STEEL), tube([.35, .99, .28], [.34, .98, 0], .012, CHROME, STEEL), tube([.35, .99, -.3], [.35, .99, -.18], .018, RUBBER), tube([.35, .99, .3], [.35, .99, .18], .018, RUBBER));
     p.push(loft({ top: [[-.36, .885], [-.2, .88], [-.08, .87]], bottom: [[-.36, .85], [-.08, .845]], half: [[-.36, .08], [-.25, .07], [-.08, .018]], power: 2.4, taper: 0, cuts: [16, 18] }, 0x141414, PLASTIC));
-    p.push(finish(new THREE.TorusGeometry(.085, .008, 6, 24).translate(-.1, .3, .05), CHROME, STEEL), tube([-.1, .3, .07], [.03, .2, .07], .009, CHROME, STEEL), tube([-.1, .3, -.07], [-.23, .4, -.07], .009, CHROME, STEEL));
+    p.push(finish(new THREE.TorusGeometry(.085, .008, 6, 24).translate(-.1, .3, .05), CHROME, STEEL));
     p.push(tube([-.1, .385, .05], [-h, .38, .05], .004, 0x333333), tube([-.1, .215, .05], [-h, .3, .05], .004, 0x333333));
     p.push(round(.4, .86, 0, .05, .05, .06, .015, LAMP, HEAD), round(-.27, .72, 0, .03, .05, .05, .01, TAIL, REAR));
   }
   return { solid: p, glass: [] };
+}
+
+/** Bottom bracket of a bicycle, and the length of its cranks. */
+export const CRANK = { x: -0.1, y: 0.3, r: 0.165 };
+/** Cranks and pedals around the origin, the right one pointing forward. */
+const cranks = (): THREE.BufferGeometry[] => [1, -1].flatMap((s) => [
+  tube([0, 0, s * .07], [s * CRANK.r, 0, s * .07], .009, CHROME, STEEL), box(s * CRANK.r, 0, s * .115, .09, .02, .085, 0x17181a, PLASTIC),
+]);
+/** What turns on a bicycle that somebody rides: both wheels and the cranks, which `pedal` moves. */
+const turning: { wheel?: THREE.BufferGeometry; crank?: THREE.BufferGeometry } = {};
+function moving(): THREE.Mesh[] {
+  const pair = wheels('bici', SPECS.bici);
+  turning.wheel ??= wheelGeometry(pair[0]);
+  turning.crank ??= mergeGeometries(cranks().map(flat));
+  const at = (g: THREE.BufferGeometry, name: string, x: number, y: number) => { const m = new THREE.Mesh(g, materials.vehicle); m.name = name; m.castShadow = true; m.position.set(x, y, 0); return m; };
+  return [...pair.map((w) => at(turning.wheel!, 'wheel', w.x, w.r)), at(turning.crank, 'crank', CRANK.x, CRANK.y)];
+}
+/** Turns the wheels by `distance` metres and sets the angle of the cranks. */
+export function pedal(o: THREE.Object3D, distance: number, crank: number): void {
+  for (const c of o.children) {
+    if (c.name === 'wheel') c.rotation.z -= distance / 0.34;
+    else if (c.name === 'crank') c.rotation.z = crank;
+  }
 }
 
 const flat = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
@@ -551,7 +574,10 @@ function look(kind: VehicleKind, paint: number, lit: boolean, line: string | nul
   if (l) return l;
   const make = (simple: boolean) => {
     coarse.on = simple;
-    const b = body(kind, paint, lit, line, spec), on = wheels(kind, spec).map((w) => wheelGeometry(w).translate(w.x + shift(kind), w.r, w.z));
+    // A ridden bicycle has its wheels and cranks apart: see moving.
+    const b = body(kind, paint, lit, line, spec), ridden = kind === 'bici' && lit;
+    if (kind === 'bici' && !lit) b.solid.push(...cranks().map((g) => g.rotateZ(-0.65).translate(CRANK.x, CRANK.y, 0)));
+    const on = (ridden ? [] : wheels(kind, spec)).map((w) => wheelGeometry(w).translate(w.x + shift(kind), w.r, w.z));
     coarse.on = false;
     return { solid: mergeGeometries([...b.solid, ...(simple ? b.glass : []), ...on].map(flat)), glass: b.glass.length && !simple ? mergeGeometries(b.glass.map(flat)) : null };
   };
@@ -571,6 +597,7 @@ export function parkedMesh(kind: VehicleKind, paint: number, lit = false, line: 
     m.add(g);
   }
   for (const o of fittings(kind, paint, line)) m.add(o);
+  if (kind === 'bici' && lit) m.add(...moving());
   return m;
 }
 
@@ -650,6 +677,7 @@ export class Rig {
   constructor(private kind: VehicleKind, paint: number, line: string | null = null) {
     this.spec = specOf(kind, paint);
     const b = body(kind, paint, true, line, this.spec);
+    if (kind === 'bici') b.solid.push(...cranks().map((g) => g.rotateZ(-0.65).translate(CRANK.x, CRANK.y, 0)));
     this.shell = mergeGeometries(b.solid.map(flat));
     const m = new THREE.Mesh(this.shell, materials.vehicle);
     m.castShadow = m.receiveShadow = true;

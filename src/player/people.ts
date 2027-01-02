@@ -43,7 +43,49 @@ function umbrella(): THREE.BufferGeometry {
   return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
-/** Pedestrians on the pavements: one draw call for each of two figures, moved in the shader. */
+/** One kind of figure, drawn many times: the tints are in the order top, bottom, skin, hair. */
+export class Crowd {
+  readonly mesh: THREE.InstancedMesh;
+  private gait: THREE.InstancedBufferAttribute;
+  private tints: THREE.InstancedBufferAttribute[];
+  private c = new THREE.Color();
+
+  constructor(long: boolean, skirt: boolean, max: number) {
+    const g = crowdGeometry(long, skirt);
+    this.gait = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aGait', this.gait);
+    this.tints = ['aTop', 'aBottom', 'aSkin', 'aHair'].map((n) => {
+      const a = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+      g.setAttribute(n, a);
+      return a;
+    });
+    this.mesh = new THREE.InstancedMesh(g, materials.people, max);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.mesh.count = 0;
+  }
+
+  /** `gait` is explained in the shader of materials.people. */
+  set(i: number, at: THREE.Matrix4, gait: [number, number, number, number], tint: number[]): void {
+    this.mesh.setMatrixAt(i, at);
+    this.gait.setXYZW(i, ...gait);
+    this.tints.forEach((a, k) => { this.c.setHex(tint[k]); a.setXYZ(i, this.c.r, this.c.g, this.c.b); });
+  }
+
+  /** How many to draw, once they are all set. */
+  show(count: number): void {
+    this.mesh.count = count;
+    this.mesh.instanceMatrix.needsUpdate = this.gait.needsUpdate = true;
+    for (const a of this.tints) a.needsUpdate = true;
+  }
+}
+
+/** Clothes, skin and hair of somebody, at random. */
+export function dress(random: () => number): number[] {
+  return [TOPS, BOTTOMS, SKINS, HAIRS].map((l) => l[Math.floor(random() * l.length)]);
+}
+
+/** Pedestrians on the pavements: one draw call for each of three figures, moved in the shader. */
 export class People {
   readonly group = new THREE.Group();
   target = 110;
@@ -52,33 +94,17 @@ export class People {
   /** Fires: everybody runs from within r metres, and some stop further away to look. */
   alarms: { x: number; z: number; r: number }[] = [];
   private brollies: THREE.InstancedMesh;
-  private walkers: Walker[][] = [[], []];
-  private meshes: THREE.InstancedMesh[];
-  private gait: THREE.InstancedBufferAttribute[] = [];
-  private tints: THREE.InstancedBufferAttribute[][] = [];
+  /** Men, women in a skirt, and women in trousers: the last ones only come from the bicycles. */
+  private walkers: Walker[][] = [[], [], []];
+  private crowds: Crowd[];
   private started = false;
   private was = { x: 0, z: 0 };
   static readonly MAX = 90;
 
   constructor(private graph: StreetGraph, private random: () => number = Math.random) {
-    this.meshes = [false, true].map((woman) => {
-      const g = crowdGeometry(woman, woman), max = People.MAX;
-      const gait = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute('aGait', gait);
-      this.gait.push(gait);
-      this.tints.push(['aTop', 'aBottom', 'aSkin', 'aHair'].map((n) => {
-        const a = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
-        g.setAttribute(n, a);
-        return a;
-      }));
-      const m = new THREE.InstancedMesh(g, materials.people, max);
-      m.frustumCulled = false;
-      m.castShadow = m.receiveShadow = true;
-      m.count = 0;
-      this.group.add(m);
-      return m;
-    });
-    this.brollies = new THREE.InstancedMesh(umbrella(), materials.solid, People.MAX * 2);
+    this.crowds = [[false, false], [true, true], [true, false]].map(([long, skirt]) => new Crowd(long, skirt, People.MAX));
+    for (const c of this.crowds) this.group.add(c.mesh);
+    this.brollies = new THREE.InstancedMesh(umbrella(), materials.solid, People.MAX * 3);
     this.brollies.frustumCulled = false;
     this.brollies.castShadow = true;
     this.brollies.count = 0;
@@ -102,7 +128,7 @@ export class People {
       this.walkers[kind].push({
         x: p.x, z: p.z, heading: p.angle, speed: pace, pace, phase: this.random() * 6, tall: (kind ? 0.93 : 1) + this.random() * 0.1 - 0.04,
         edge: e, s, side, out, rest: this.random() < 0.1 ? 20 + this.random() * 60 : 0, down: 0, push: [0, 0], flee: 0,
-        tint: [pick(TOPS), pick(BOTTOMS), pick(SKINS), pick(HAIRS)],
+        tint: dress(this.random),
         task: null,
         brolly: this.random() < 0.62 ? pick(BROLLIES) : -1, open: this.rain > 0.1 ? 1 : 0,
       });
@@ -111,15 +137,25 @@ export class People {
   }
 
   /** Somebody gets out of a vehicle in a hurry. */
-  escape(x: number, z: number, heading: number): void {
-    const kind = this.random() < 0.5 ? 1 : 0, pick = (l: number[]) => l[Math.floor(this.random() * l.length)], pace = 1.1 + this.random() * 0.5;
+  escape(x: number, z: number, heading: number, kind = this.random() < 0.5 ? 1 : 0, tint = dress(this.random)): void {
+    const pace = 1.1 + this.random() * 0.5;
     const w: Walker = {
       x, z, heading, speed: 3, pace, phase: 0, tall: (kind ? 0.93 : 1) + this.random() * 0.1 - 0.04, edge: this.graph.edges[0], s: 0, side: 1, out: 1.6, rest: 0, down: 0, push: [0, 0], flee: 0,
-      tint: [pick(TOPS), pick(BOTTOMS), pick(SKINS), pick(HAIRS)], task: null, brolly: -1, open: 0,
+      tint, task: null, brolly: -1, open: 0,
     };
     this.kinds.set(w, kind);
     this.add(w, x, z, heading);
     w.flee = 1.6 + this.random();
+  }
+
+  /** Somebody gets off a bicycle, or is thrown from it with the velocity `thrown`. */
+  dismount(kind: number, tint: number[], x: number, z: number, heading: number, thrown: [number, number] | null): void {
+    this.escape(x, z, heading, kind, tint);
+    const w = this.walkers[kind][this.walkers[kind].length - 1];
+    if (!thrown) return;
+    w.flee = 0;
+    w.down = FALL + Math.min(3, Math.hypot(...thrown) * 0.2);
+    w.push = thrown;
   }
 
   /** Sends the best placed person to the kerb to hail a taxi. `score` rates a spot, 0 to refuse it. */
@@ -262,7 +298,7 @@ export class People {
     this.apart();
     let shown = 0;
     this.walkers.forEach((list, kind) => {
-      for (let n = 0; list.length < Math.min(People.MAX, this.target / 2) * (1 - 0.45 * this.rain) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
+      for (let n = 0; list.length < (kind > 1 ? 0 : Math.min(People.MAX, this.target / 2)) * (1 - 0.45 * this.rain) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
       for (let i = list.length - 1; i >= 0; i--) if (Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);
       for (const w of list) this.step(w, dt, player, fast);
       this.draw(kind, list);
@@ -372,15 +408,10 @@ export class People {
   }
 
   private draw(kind: number, list: Walker[]): void {
-    const mesh = this.meshes[kind], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
-    list.forEach((w, i) => {
-      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z), w.z), q.setFromAxisAngle(up, -w.heading), one));
-      this.gait[kind].setXYZW(i, w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : w.task?.hail && w.task.there ? -1 : 0, w.tall + (w.open > 0.02 && w.down <= 0 ? 5 : 0));
-      this.tints[kind].forEach((a, k) => { c.setHex(w.tint[k]); a.setXYZ(i, c.r, c.g, c.b); });
-    });
-    mesh.count = list.length;
-    mesh.instanceMatrix.needsUpdate = this.gait[kind].needsUpdate = true;
-    for (const a of this.tints[kind]) a.needsUpdate = true;
+    const crowd = this.crowds[kind], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+    list.forEach((w, i) => crowd.set(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z), w.z), q.setFromAxisAngle(up, -w.heading), one),
+      [w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : w.task?.hail && w.task.there ? -1 : 0, w.tall + (w.open > 0.02 && w.down <= 0 ? 5 : 0)], w.tint));
+    crowd.show(list.length);
   }
 
   /** Those who stand on or near the carriageway, for the traffic to avoid. */
@@ -390,7 +421,7 @@ export class People {
 
   positions(): { x: number; z: number }[] { return this.walkers.flat(); }
 
-  get count(): number { return this.walkers[0].length + this.walkers[1].length; }
+  get count(): number { return this.walkers.flat().length; }
 }
 
 const w_ = (e: Edge) => (e.road.width > 10 ? 3.4 : 2.6);

@@ -54,6 +54,13 @@ export interface Driver {
   settled: number;
 }
 
+/** A driver who has just set off. */
+export const newDriver = (edge: Edge, next: Edge | null, s: number, lane: number, temper: number, hush: number): Driver => ({
+  edge, next, s, lane, nextLane: 0, waited: 0, stun: 0, back: 0, astray: false, temper,
+  plan: null, leg: 0, bus: null, goal: null, arrived: false, hold: false,
+  urge: 0, stop: null, ahead: null, hush, honks: 0, settled: 0, nudge: 0,
+});
+
 /** A bus at work: its route, the next stop, and how long it still waits there. */
 export interface Service { route: BusRoute; call: number; dwell: number; /** True while the doors are open at a stop. */ open: boolean }
 
@@ -159,11 +166,7 @@ export class Traffic {
   }
 
   private start(v: Vehicle, edge: Edge, s: number, lane: number, next: Edge | null): Driver {
-    const d: Driver = v.driver = {
-      edge, next, s, lane, nextLane: 0, waited: 0, stun: 0, back: 0, astray: false, temper: 0.85 + this.random() * 0.3,
-      plan: null, leg: 0, bus: null, goal: null, arrived: false, hold: false,
-      urge: 0, stop: null, ahead: null, hush: 2 + this.random() * 4, honks: 0, settled: 0, nudge: 0,
-    };
+    const d = v.driver = newDriver(edge, next, s, lane, 0.85 + this.random() * 0.3, 2 + this.random() * 4);
     if (next) d.nextLane = laneOffset(next, v.kind === 'colectivo', this.random());
     if (!this.fleet.all.has(v)) { this.fleet.add(v); v.speed = 5; }
     this.cars.push(v);
@@ -302,6 +305,14 @@ export class Traffic {
     return true;
   }
 
+  /** Somebody else on the road wants to go through a crossing without lights: true when it is their turn. */
+  claim(node: number, v: Vehicle, seconds: number): boolean {
+    const o = this.owner.get(node);
+    if (o && o.v !== v && o.until > this.clock && o.v.driver && o.v.driver.edge !== v.driver?.edge) return false;
+    this.owner.set(node, { v, until: this.clock + seconds });
+    return true;
+  }
+
   private retire(v: Vehicle): void {
     v.driver = null;
     this.fleet.remove(v);
@@ -433,7 +444,8 @@ export class Traffic {
       const same = Math.cos(o.heading - v.heading);
       if (o.driver && same < -0.7) continue;
       const urgent = o.siren && !o.driver;
-      const first = (this.rank.get(o) ?? 1e9) < mine;
+      // Bicycles on the move go first: they come from a lane of their own.
+      const first = o.kind === 'bici' || (this.rank.get(o) ?? 1e9) < mine;
       const reach = (o.spec.length * along_ + o.spec.width * (1 - along_)) / 2, wide = (o.spec.width * along_ + o.spec.length * (1 - along_)) / 2;
       look(o.x, o.z, reach, wide + (o.driver ? 0.15 : 0.02), o);
       // Give way to what will be there in a moment.
