@@ -20,6 +20,7 @@ export class City {
   readonly props = new Props(this);
   onLoad: (key: string, i: number, j: number, roads: Road[]) => void = () => {};
   onSignal: (x: number, z: number) => void = () => {};
+  onZebra: (x: number, z: number) => void = () => {};
   onDrop: (key: string) => void = () => {};
   private tiles = new Map<string, Tile>();
   private known: Set<string>;
@@ -98,6 +99,7 @@ export class City {
       this.lampMap.dirty = this.streetMap.dirty = true;
       this.onLoad(key, i, j, roads);
       for (const f of data.f ?? []) if (f[3] === 'light') this.onSignal(i * this.index.tile + f[0] / 100, j * this.index.tile + f[1] / 100);
+      for (const [a, b] of data.x ?? []) this.onZebra(i * this.index.tile + a / 100, j * this.index.tile + b / 100);
     }
     for (const t of this.tiles.values()) {
       const close = this.distance(t.i, t.j, x, z) < this.detail;

@@ -59,6 +59,13 @@ async function start(): Promise<void> {
   const graph = new StreetGraph(city.net);
   const network = new BusNetwork(city.buses, graph);
   const traffic = new Traffic(graph, fleet, Math.random, network);
+  // Nobody appears or vanishes before the player's eyes.
+  const view = new THREE.Frustum(), lens = new THREE.Matrix4(), spot = new THREE.Sphere(new THREE.Vector3(), 3);
+  traffic.seen = (x, z) => {
+    const p = camera.position;
+    spot.center.set(x, 1, z);
+    return Math.hypot(x - p.x, z - p.z) < 200 && view.intersectsSphere(spot) && city.collision.sight(p.x, p.y, p.z, x, 1.5, z) > 0.97;
+  };
   const ambulances = new Ambulances(graph, fleet, traffic, city.index.hospitals);
   const effects = new Effects();
   const horns = new Horns();
@@ -100,6 +107,7 @@ async function start(): Promise<void> {
   const broke = props.onBreak;
   props.onBreak = (p, x, y, z, speed) => { broke(p, x, y, z, speed); if (p.stuff.power && speed > 2) fires.spark(x, z, 1.5); };
   city.onSignal = (x, z) => graph.addSignal(x, z);
+  city.onZebra = (x, z) => graph.addZebra(x, z);
   picture.onChange = (_, q) => {
     sky.setShadow(q.shadow);
     city.detail = q.detail;
@@ -556,7 +564,7 @@ async function start(): Promise<void> {
     if (seat) {
       const v = seat.vehicle, d = v.driver, b = d?.bus;
       if (b?.open && getOff) { const at2 = b.route.calls[b.call].stop; leave(); say(`Arrêt ${at2.name}`, now, 4000); }
-      else if (b && !d.next && d.edge.length - d.s < 24) { leave(); say('Le colectivo quitte la zone : terminus pour vous', now, 5000); }
+      else if (b && !d.way.length && d.edge.length - d.s < 24) { leave(); say('Le colectivo quitte la zone : terminus pour vous', now, 5000); }
       else if (!b && getOff && Math.abs(v.speed) < 0.3) leave();
       else if (d?.arrived) say(`Vous êtes arrivé : ${city.net.address(v.x, v.z)}. F pour descendre, M pour repartir.`, now, 500);
       else if ((v.kind === 'colectivo' && !d) || v.damage.health < 0.15) { leave(); say('Le véhicule est hors service', now); }
@@ -579,12 +587,14 @@ async function start(): Promise<void> {
       alert(now);
       evacuate();
       const around = [...people.obstacles(), ...props.obstacles(), ...fires.obstacles(), ...brigade.people(), ...(riding ? [] : [me])];
+      view.setFromProjectionMatrix(lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       traffic.update(dt, sky.time, at.x, at.z, around);
       cyclists.out = (0.35 + 0.65 * sky.day) * (1 - 0.6 * weather.rain);
       cyclists.update(dt, sky.time, at.x, at.z, around);
       brigade.update(dt, at.x, at.z);
       ambulances.update(dt, at.x, at.z);
-      people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
+      people.time = sky.time;
+      people.update(dt, at.x, at.z, riding ? null : me, fleet.close, [...traffic.cars, ...cyclists.list.map((c) => c.v), ...(riding ? [riding] : [])]);
       job.update(dt, sky.hour);
       if (playing && !bench) missions.update(dt, self());
     }

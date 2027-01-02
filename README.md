@@ -117,7 +117,7 @@ La caisse, commune au taxi et aux missions, et les missions réussies sont gard�
 | Lampadaires | Position **inventée** ; lumière blanche, comme les LED de la Ville |
 | Modèles de véhicules | **Inventés**, sans marque ; cotes et masses plausibles |
 | Masse et résistance du mobilier, des arbres et des clôtures | Ordres de grandeur **estimés** par type d'objet (`src/world/stuff.ts`), pas des mesures faites à Almagro |
-| Autres véhicules et passants | **Inventés** ; ils suivent les vrais sens uniques et les feux cartographiés, dont les durées sont inventées |
+| Autres véhicules et passants | **Inventés** ; ils suivent les vrais sens uniques et les feux cartographiés, dont les durées sont inventées. Nombre de files : **estimé** d'après la largeur. Le Metrobús de l'avenida La Plata est réservé aux colectivos |
 | Clients de taxi | **Inventés** ; destinations réelles (carrefours, stations de subte, grands lieux du quartier), tarif officiel |
 | Textures, dessin des façades, vitrines, balcons | **Inventés** (générés par le jeu, pas de photos) |
 | Températures | Normales de janvier de l'Observatorio Central (1991-2020) : 20,2 °C au plus bas, 30,1 °C au plus haut ; l'effet de chaque temps est **inventé** |
@@ -143,6 +143,15 @@ src/missions/             format, moteur et fichiers des missions
 src/taxi/                 tarif officiel, courses, taximètre à l'écran
 src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```
+
+La circulation (`src/vehicles/traffic.ts`) est faite de conducteurs qui regardent devant eux :
+
+- chacun suit celui qui le précède à une distance qui dépend de sa vitesse, et freine pour qui va couper sa route ;
+- les files se prolongent d'une rue à l'autre (`src/vehicles/lanes.ts`) : on se place avant de tourner, et là où il y a moins de files, on se rabat à tour de rôle ;
+- un carrefour se réserve. Personne n'y entre sans la place d'en sortir ni en travers du chemin d'un autre, et qui tourne laisse passer les piétons ;
+- un véhicule arrêté se contourne s'il y a la place, sinon le conducteur recule un peu et recommence.
+
+Les passants (`src/player/people.ts`) vont de coin de rue en coin de rue (`src/player/pavements.ts`), traversent aux passages, au vert ou quand personne n'arrive, contournent ce qui les gêne et changent de chemin s'ils n'avancent plus. `tests/flow.test.ts` fait vivre la vraie ville pendant près de deux minutes et échoue si un bouchon se forme.
 
 Le mobilier percuté suit une vraie mécanique (`src/world/rigid.ts` pour les solides, `src/world/props.ts` pour les chocs). Ce qui est posé glisse, bascule et se vide. Ce qui est fixé tient tant que l'énergie du choc reste sous la résistance de sa fixation, puis s'arrache en absorbant cette énergie. Le véhicule et les passants reçoivent exactement l'impulsion inverse : c'est elle qui fait les dégâts. Seuls les bâtiments, les bouches de subte, leurs ascenseurs, la fontaine, le monument, le grand mât et le point vert ne bougent jamais. Une tuile quittée puis rechargée retrouve son état d'origine.
 

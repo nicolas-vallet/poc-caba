@@ -23,6 +23,12 @@ export function signalState(time: number, group: 0 | 1): 0 | 1 | 2 {
   return t < GREEN ? 0 : t < GREEN + AMBER ? 1 : 2;
 }
 
+/** Seconds of red left, 0 when it is not red. */
+export function redLeft(time: number, group: 0 | 1): number {
+  const t = (time + (group ? CYCLE / 2 : 0)) % CYCLE;
+  return t < GREEN + AMBER ? 0 : CYCLE - t;
+}
+
 /** Streets that run closer to east-west are group 0. */
 export const signalGroup = (angle: number): 0 | 1 => (Math.abs(Math.cos(angle)) > Math.SQRT1_2 ? 0 : 1);
 
