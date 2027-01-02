@@ -1,19 +1,27 @@
+import type { Role } from '../duty/site';
+import { shield } from '../duty/shield';
 import { toLonLat } from '../map/geo';
 import { bikeSide, bikeWidth, walkLine } from '../map/roads';
 import type { City } from '../world/city';
 import { badge } from './services';
 
 const STYLE: Record<string, string> = { primary: '#f3c04b', secondary: '#f0d488', tertiary: '#efe6cc', residential: '#c9ced3' };
+/** Colour of the way the player asked for: unlike anything else on the plan. */
+const GPS = '#b45cff';
 const SCALE = 1; // px per metre in the pre-rendered plan
 
+export interface Route { way: number[]; goal: { x: number; z: number } | null }
+
 /** Drawn over the map: a way to follow, its end, people waiting. */
-export interface Overlay { way: number[]; goal: { x: number; z: number } | null; dots: { x: number; z: number }[]; /** People with work to give, shown by their initial. */ jobs?: { x: number; z: number; letter: string }[] }
+export interface Overlay { way: number[]; goal: { x: number; z: number } | null; dots: { x: number; z: number }[]; /** People with work to give, shown by their initial. */ jobs?: { x: number; z: number; letter: string }[]; /** The way the player asked for, and the place just clicked. */ gps?: Route | null; pin?: { x: number; z: number } | null }
 
 /** Fires, and the engines on their way. */
 export interface Blazes { fires: readonly { x: number; z: number }[]; engines: readonly { x: number; z: number }[] }
 
 /** Round minimap and full-screen plan, both cut from one pre-rendered drawing. */
 export class CityMap {
+  /** Where one takes up a service, other than the hospitals. */
+  posts: readonly { x: number; z: number; name: string; role: Role }[] = [];
   private plan = document.createElement('canvas');
   private x0 = Infinity;
   private z0 = Infinity;
@@ -100,12 +108,30 @@ export class CityMap {
   /** `at` turns a place of the world into a pixel; `px` is the size of a CSS pixel. */
   private marks(c: CanvasRenderingContext2D, o: Overlay, at: (x: number, z: number) => [number, number], px: number): void {
     c.lineJoin = c.lineCap = 'round';
-    for (const [w, col] of [[9, '#10151b'], [5.5, '#e2492f']] as const) {
+    for (const [way, ink] of [[o.gps?.way ?? [], GPS], [o.way, '#e2492f']] as const)
+      for (const [w, col] of [[9, '#10151b'], [5.5, ink]] as const) {
+        c.beginPath();
+        for (let i = 0; i < way.length; i += 2) c.lineTo(...at(way[i], way[i + 1]));
+        c.lineWidth = w * px;
+        c.strokeStyle = col;
+        c.stroke();
+      }
+    for (const [p, col] of [[o.gps?.goal, GPS], [o.pin, '#ffffff']] as const) {
+      if (!p) continue;
+      const [x, y] = at(p.x, p.z), r = 9 * px;
       c.beginPath();
-      for (let i = 0; i < o.way.length; i += 2) c.lineTo(...at(o.way[i], o.way[i + 1]));
-      c.lineWidth = w * px;
-      c.strokeStyle = col;
+      c.arc(x, y - 2.2 * r, r, Math.PI * 0.85, Math.PI * 0.15);
+      c.lineTo(x, y);
+      c.closePath();
+      c.fillStyle = col;
+      c.strokeStyle = '#10151b';
+      c.lineWidth = 2.5 * px;
+      c.fill();
       c.stroke();
+      c.beginPath();
+      c.arc(x, y - 2.2 * r, r * 0.35, 0, 7);
+      c.fillStyle = '#10151b';
+      c.fill();
     }
     for (const [p, r] of [...o.dots.map((d) => [d, 6] as const), ...(o.goal ? [[o.goal, 9] as const] : [])]) {
       c.beginPath();
@@ -179,12 +205,16 @@ export class CityMap {
       const dx = (s.x - x) * k, dz = (s.z - z) * k;
       if (Math.hypot(dx, dz) < n / 2 + 10) badge(c, s.kind, n / 2 + dx * Math.cos(q) - dz * Math.sin(q), n / 2 + dx * Math.sin(q) + dz * Math.cos(q), n * 0.034);
     }
+    for (const s of this.posts) {
+      const dx = (s.x - x) * k, dz = (s.z - z) * k;
+      if (Math.hypot(dx, dz) < n / 2 + 10) shield(c, s.role, n / 2 + dx * Math.cos(q) - dz * Math.sin(q), n / 2 + dx * Math.sin(q) + dz * Math.cos(q), n * 0.03);
+    }
     if (over || blazes) {
       const q = Math.cos(-yaw - Math.PI / 2) * k, s = Math.sin(-yaw - Math.PI / 2) * k;
       const at = (px: number, pz: number): [number, number] => [n / 2 + (px - x) * q - (pz - z) * s, n / 2 + (px - x) * s + (pz - z) * q];
       // What is off the map shows at its rim.
       const rim = (p: { x: number; z: number }) => { const l = Math.max(1, (Math.hypot(p.x - x, p.z - z) * k) / (n / 2 - 14)); return { x: x + (p.x - x) / l, z: z + (p.z - z) / l }; };
-      if (over) this.marks(c, { way: over.way, goal: over.goal && rim(over.goal), dots: over.dots.map(rim), jobs: over.jobs?.map((j) => ({ ...rim(j), letter: j.letter })) }, at, n / 300);
+      if (over) this.marks(c, { way: over.way, goal: over.goal && rim(over.goal), dots: over.dots.map(rim), jobs: over.jobs?.map((j) => ({ ...rim(j), letter: j.letter })), gps: over.gps && { way: over.gps.way, goal: over.gps.goal && rim(over.gps.goal) } }, at, n / 300);
       if (blazes) this.blazes(c, { fires: blazes.fires.map(rim), engines: blazes.engines.map(rim) }, at, n / 300);
     }
     this.arrow(c, n / 2, n / 2, heading - yaw - Math.PI / 2, n * 0.05);
@@ -245,6 +275,7 @@ export class CityMap {
       c.fillText(h.short, px(h.x), pz(h.z) + 17 * dpr);
     }
     for (const s of this.city.services) badge(c, s.kind, px(s.x), pz(s.z), 7 * dpr);
+    for (const s of this.posts) shield(c, s.role, px(s.x), pz(s.z), 8 * dpr);
     if (over) this.marks(c, over, (a, b) => [px(a), pz(b)], dpr);
     if (blazes) this.blazes(c, blazes, (a, b) => [px(a), pz(b)], dpr);
     this.arrow(c, px(x), pz(z), heading, 10 * dpr);

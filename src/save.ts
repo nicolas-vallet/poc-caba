@@ -1,5 +1,6 @@
 /** What the player has achieved: kept in this browser, and carried elsewhere as a small text. */
 export interface Feat { /** How many times it was finished. */ done: number; /** Best pay, pesos. */ best: number }
+export type Calls = Record<'bombero' | 'medico' | 'policia', number>;
 interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void }
 
 const KEY = 'gta-caba:save', OLD = 'gta-caba:taxi', VERSION = 2, MOST = 1e12;
@@ -15,6 +16,8 @@ export class Progress {
   /** Taxi rides paid. */
   rides = 0;
   missions: Record<string, Feat> = {};
+  /** Calls answered as a firefighter, a paramedic, a police officer. */
+  calls: Calls = { bombero: 0, medico: 0, policia: 0 };
   /** False when this browser keeps nothing: the game then lasts as long as the page. */
   kept = true;
 
@@ -48,7 +51,7 @@ export class Progress {
   }
 
   export(): string {
-    return JSON.stringify({ game: 'gta-caba', version: VERSION, cash: this.cash, bank: this.bank, rides: this.rides, missions: this.missions });
+    return JSON.stringify({ game: 'gta-caba', version: VERSION, cash: this.cash, bank: this.bank, rides: this.rides, missions: this.missions, calls: this.calls });
   }
 
   /** Takes over a saved game. Returns what is wrong with it, in which case nothing changes. */
@@ -71,7 +74,10 @@ export class Progress {
       if (!/^[a-z0-9-]{1,60}$/.test(id) || !whole(m?.done) || !whole(m?.best)) return 'Cette sauvegarde est abîmée.';
       missions[id] = { done: m.done, best: m.best };
     }
-    Object.assign(this, { cash: d.cash, bank, rides: d.rides, missions });
+    // Older games know nothing of the calls.
+    const calls: Calls = { bombero: 0, medico: 0, policia: 0 };
+    for (const k of Object.keys(calls) as (keyof Calls)[]) { const n = d.calls?.[k] ?? 0; if (!whole(n)) return 'Cette sauvegarde est abîmée.'; calls[k] = n; }
+    Object.assign(this, { cash: d.cash, bank, rides: d.rides, missions, calls });
     return null;
   }
 }

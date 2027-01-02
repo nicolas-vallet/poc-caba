@@ -34,7 +34,7 @@ export class City {
   detail = 60;
   private roadsIn = new Map<string, Road[]>();
 
-  private constructor(readonly index: MapIndex, readonly net: RoadNetwork, readonly buses: BusData, readonly stations: Station[], readonly services: Service[], private base: string) {
+  private constructor(readonly index: MapIndex, readonly net: RoadNetwork, readonly buses: BusData, readonly stations: Station[], readonly services: Service[], readonly police: Station[], private base: string) {
     this.streetMap = new StreetMap(index.tile);
     this.known = new Set(index.tiles.map(([i, j]) => `${i}_${j}`));
     for (const r of net.roads) {
@@ -70,8 +70,8 @@ export class City {
       if (!r.ok) throw new Error(`${f} : ${r.status}`);
       return r.json();
     };
-    const [index, roads, buses, stations, services] = await Promise.all([get('index.json') as Promise<MapIndex>, get('roads.json') as Promise<RoadTuple[]>, get('buses.json') as Promise<BusData>, get('stations.json') as Promise<Station[]>, get('services.json') as Promise<Service[]>]);
-    return new City(index, new RoadNetwork(roads), buses, stations, services, base);
+    const [index, roads, buses, stations, services, police] = await Promise.all([get('index.json') as Promise<MapIndex>, get('roads.json') as Promise<RoadTuple[]>, get('buses.json') as Promise<BusData>, get('stations.json') as Promise<Station[]>, get('services.json') as Promise<Service[]>, get('police.json') as Promise<Station[]>]);
+    return new City(index, new RoadNetwork(roads), buses, stations, services, police, base);
   }
 
   private key(x: number, z: number): string {

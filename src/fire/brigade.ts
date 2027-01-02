@@ -27,7 +27,7 @@ function gear(): THREE.BufferGeometry[] {
   ];
 }
 
-class Firefighter extends Figure {
+export class Firefighter extends Figure {
   private nozzle = new THREE.Group();
 
   constructor() {
@@ -50,7 +50,18 @@ class Firefighter extends Figure {
     this.nozzle.visible = true;
   }
 
+  /** The hose in both hands, closed. */
+  carry(): void { this.arms.forEach((a) => { a.rotation.z = 0.85; }); this.nozzle.rotation.z = -0.25; this.nozzle.visible = true; }
+
   rest(): void { this.nozzle.visible = false; }
+}
+
+/** A hose on the ground, from the pump along a trail to the hands of somebody at (x, z). */
+export function hose(trail: number[], x: number, z: number, heading: number, height: (x: number, z: number) => number): THREE.BufferGeometry {
+  const pts: THREE.Vector3[] = [], c = Math.cos(heading), s = Math.sin(heading), y = height(x, z);
+  for (let i = 0; i < trail.length; i += 2) pts.push(new THREE.Vector3(trail[i], i ? height(trail[i], trail[i + 1]) + 0.04 : 0.8, trail[i + 1]));
+  pts.push(new THREE.Vector3(x - c * 0.5, y + 0.1, z - s * 0.5), new THREE.Vector3(x + c * 0.28 + s * 0.02, y + 1.06, z + s * 0.28 - c * 0.02));
+  return finish(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), Math.min(160, pts.length * 4), 0.035, 6), 0x9c2b1c, [0.8, 0, 0]);
 }
 
 /** One jet of water, from the nozzle to where it falls. */
@@ -63,9 +74,9 @@ export interface Alarm { x: number; z: number; wait: number; station: Station | 
 interface Streets { push: (x: number, z: number, r: number) => [number, number] | null; height: (x: number, z: number) => number; sight: (ax: number, az: number, bx: number, bz: number) => boolean }
 
 /** A hose line gives about 475 L/min, as in full-scale tests of car fires. */
-const FLOW = 475 / 60;
+export const FLOW = 475 / 60;
 /** Length of hose they lay, and how far the water goes, m. */
-const HOSE = 58, THROW = 17;
+export const HOSE = 58, THROW = 17;
 
 /** Engines that come from the real stations, and crews that put fires out. */
 export class Brigade {
@@ -83,12 +94,15 @@ export class Brigade {
     return this.fires.list.filter((f) => { const o = f.fuel.at(); return Math.hypot(o.x - x, o.z - z) < r; });
   }
 
+  /** A fire that the player has been sent to: nobody else comes. */
+  reserved: (x: number, z: number) => boolean = () => false;
+
   /** Somebody always ends up calling 100. */
   private listen(dt: number): void {
     for (const f of this.fires.list) {
       if (f.power < 90 || f.age < 4) continue;
       const o = f.fuel.at();
-      if (this.alarms.some((a) => Math.hypot(a.x - o.x, a.z - o.z) < 42)) continue;
+      if (this.reserved(o.x, o.z) || this.alarms.some((a) => Math.hypot(a.x - o.x, a.z - o.z) < 42)) continue;
       this.alarms.push({ x: o.x, z: o.z, wait: 7 + this.random() * 7, station: null, engines: 0, quiet: 0, eta: 0, plan: null, told: false });
     }
     for (const a of [...this.alarms]) {
@@ -205,11 +219,7 @@ export class Brigade {
   private hose(m: Crew, now: number, done: boolean): void {
     if (now - m.drawn < (done ? 1.5 : 0.25) || m.trail.length < 4) return;
     m.drawn = now;
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i < m.trail.length; i += 2) pts.push(new THREE.Vector3(m.trail[i], i ? this.streets.height(m.trail[i], m.trail[i + 1]) + 0.04 : 0.8, m.trail[i + 1]));
-    const c = Math.cos(m.heading), s = Math.sin(m.heading);
-    pts.push(new THREE.Vector3(m.x - c * 0.5, this.streets.height(m.x, m.z) + 0.1, m.z - s * 0.5), new THREE.Vector3(m.x + c * 0.28 + s * 0.02, this.streets.height(m.x, m.z) + 1.06, m.z + s * 0.28 - c * 0.02));
-    const g = finish(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), Math.min(160, pts.length * 4), 0.035, 6), 0x9c2b1c, [0.8, 0, 0]);
+    const g = hose(m.trail, m.x, m.z, m.heading, this.streets.height);
     if (!m.hose) { m.hose = new THREE.Mesh(g, materials.solid); m.hose.castShadow = true; m.hose.frustumCulled = false; this.group.add(m.hose); } else { m.hose.geometry.dispose(); m.hose.geometry = g; }
   }
 

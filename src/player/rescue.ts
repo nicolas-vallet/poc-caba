@@ -27,9 +27,9 @@ const APPEARS = 130;
 const CARE = 4.5, WALK = 16;
 /** Nobody sees any more what happens this far away, m. */
 const GONE = 250;
-const HIGH = 0.72;
+export const HIGH = 0.72;
 
-class Medic extends Figure implements OnFoot {
+export class Medic extends Figure implements OnFoot {
   x = 0; z = 0; heading = 0; speed = 0; phase = 0; stuck = 0; dodge = 0;
   constructor() { super(COAT, [finish(new THREE.CylinderGeometry(0.177, 0.177, 0.06, 20, 1, true).scale(0.7, 1, 1).translate(0, 1.12, 0), 0x1f8a55, [0.4, 0, 0])]); }
 
@@ -37,16 +37,23 @@ class Medic extends Figure implements OnFoot {
     this.group.position.set(this.x, y, this.z);
     this.group.rotation.y = -this.heading;
     this.walk(this.phase, Math.min(1, this.speed / 3.4), false);
-    if (pose === 'kneel') {
-      this.group.position.y -= 0.42;
-      this.torso.rotation.z = -0.5;
-      [0, 1].forEach((i) => { this.legs[i].rotation.z = i ? 0.1 : 1.45; this.knees[i].rotation.z = -1.5; this.arms[i].rotation.z = 0.95 + 0.12 * Math.sin(this.phase * 3 + i * 2); });
-    } else if (pose === 'carry') this.arms.forEach((a) => { a.rotation.z = 0.12; });
+    if (pose === 'kneel') this.kneel(this.phase);
+    else if (pose === 'carry') this.grasp();
   }
+
+  /** On one knee, both hands at work. */
+  kneel(t: number): void {
+    this.group.position.y -= 0.42;
+    this.torso.rotation.z = -0.5;
+    [0, 1].forEach((i) => { this.legs[i].rotation.z = i ? 0.1 : 1.45; this.knees[i].rotation.z = -1.5; this.arms[i].rotation.z = 0.95 + 0.12 * Math.sin(t * 3 + i * 2); });
+  }
+
+  /** Hands on the stretcher. */
+  grasp(up = 0.12): void { this.arms.forEach((a) => { a.rotation.z = up; }); }
 }
 
 /** Two poles and a cloth, along x, the head towards -x. */
-function litter(): THREE.BufferGeometry {
+export function litter(): THREE.BufferGeometry {
   return mergeGeometries([-0.27, 0.27].map((z) => tube([-1.15, 0, z], [1.15, 0, z], 0.02, 0xb9bdc0)).concat(finish(new THREE.BoxGeometry(1.9, 0.03, 0.52), 0xd9742b, [0.9, 0, 0])).map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
@@ -79,17 +86,21 @@ export class Rescue {
   }
 
   /** The crews at work, whom nobody runs over. */
+  /** Those whom the player takes care of. */
+  reserved: (w: Walker) => boolean = () => false;
+  private get wounded(): Walker[] { return this.people.wounded().filter((w) => !this.reserved(w)); }
+
   crews(): { x: number; z: number; r: number }[] { return this.calls.flatMap((c) => c.crew.map((m) => ({ x: m.x, z: m.z, r: 0.35 }))); }
 
   private waiting(c: Call): Walker | null {
-    const d = (w: Walker) => Math.hypot(w.x - c.x, w.z - c.z), list = this.people.wounded().filter((w) => d(w) < AREA && !this.calls.some((o) => o !== c && o.patient === w));
+    const d = (w: Walker) => Math.hypot(w.x - c.x, w.z - c.z), list = this.wounded.filter((w) => d(w) < AREA && !this.calls.some((o) => o !== c && o.patient === w));
     // The living first, then the closest.
     return list.sort((a, b) => Number(a.wound!.dead) - Number(b.wound!.dead) || d(a) - d(b))[0] ?? null;
   }
 
   update(dt: number, x: number, z: number): void {
     if (dt <= 0) return;
-    for (const w of this.people.wounded()) {
+    for (const w of this.wounded) {
       if (w.wound!.age < 1 || this.calls.some((c) => c.patient === w || Math.hypot(c.x - w.x, c.z - w.z) < AREA)) continue;
       this.calls.push({ x: w.x, z: w.z, phase: 'phone', wait: 4 + this.random() * 4, spent: 0, base: null, v: null, plan: null, patient: null, crew: [], litter: null, stuck: 0, tries: 0, saved: 0 });
     }
@@ -293,7 +304,7 @@ export class Blood {
   update(dt: number, wounded: Walker[], rain: number): void {
     for (const w of wounded) {
       const o = w.wound!;
-      if (o.lift || o.age < 1.4) continue;
+      if (o.lift || o.age < 1.4 || !o.blood) continue;
       let s = this.known.get(w);
       if (!s) {
         s = { x: w.x + Math.cos(w.heading) * 1.1, z: w.z + Math.sin(w.heading) * 1.1, r: 0.08, most: 0, age: 0, turn: this.random() * 6 };

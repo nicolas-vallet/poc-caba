@@ -59,6 +59,9 @@ export function char(g: THREE.BufferGeometry, from: number, reach: number, level
   c.needsUpdate = s.needsUpdate = true;
 }
 
+/** How many times more blows a vehicle takes than a real one would: for the pleasure of driving. */
+const TOUGH = 3;
+
 /** The state of one vehicle: what it has suffered and what still works. */
 export class Damage {
   /** 1 new … 0 wrecked. */
@@ -77,8 +80,8 @@ export class Damage {
   hit(spec: VehicleSpec, x: number, z: number, dx: number, dz: number, dv: number): Dent | null {
     if (dv < 1.3) return null;
     const force = Math.min(1, (dv - 1.3) / 16);
-    this.health = Math.max(0, this.health - force * 0.85 - 0.01);
-    if (x > spec.length * 0.2) this.bend = Math.max(-0.07, Math.min(0.07, this.bend + Math.sign(z || 1) * force * 0.09));
+    this.health = Math.max(0, this.health - (force * 0.85 + 0.01) / TOUGH);
+    if (x > spec.length * 0.2) this.bend = Math.max(-0.07, Math.min(0.07, this.bend + Math.sign(z || 1) * force * 0.09 / TOUGH));
     // Trucks and buses are stiffer than cars: the same change of speed marks them less deeply, over a wider area.
     const big = spec.length > 6, depth = (0.05 + 0.42 * force) * (spec.leans ? 0.25 : 1), size = (big ? 1.1 : 0.7) + force * 0.75;
     const near = this.dents.find((d) => Math.hypot(d.x - x, d.z - z) < 0.35);

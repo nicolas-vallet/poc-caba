@@ -3,7 +3,7 @@ import type { Vehicle } from './fleet';
 
 /** Notes of each horn, Hz. Cars have one of several pairs. */
 const CARS = [[400, 500], [435, 545], [350, 440], [415, 520]];
-const NOTES: Record<string, number[] | undefined> = { moto: [540], camion: [185, 233, 294], colectivo: [220, 277, 330], ambulancia: [370, 466], autobomba: [185, 233, 277] };
+const NOTES: Record<string, number[] | undefined> = { moto: [540], camion: [185, 233, 294], colectivo: [220, 277, 330], ambulancia: [370, 466], patrullero: [400, 503], autobomba: [185, 233, 277] };
 const notes = (v: Vehicle) => NOTES[v.kind] ?? CARS[v.id % CARS.length];
 
 /** Rest after which a bell rings again while the key is held, s. */

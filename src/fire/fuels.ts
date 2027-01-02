@@ -38,6 +38,7 @@ const s = (energy: number, peak: number, rise: number, crit: number, dose: numbe
 export const VEHICLES: Record<VehicleKind, Stock> = {
   auto: s(6500, 4500, 0.0056, 11, 2160, 0.15, 1),
   taxi: s(6500, 4500, 0.0056, 11, 2160, 0.15, 1),
+  patrullero: s(6500, 4500, 0.0056, 11, 2160, 0.15, 1),
   moto: s(900, 1200, 0.012, 11, 1400, 0.6, 1),
   bici: s(30, 60, 0.002, 16, 2200, 1, 0.9),
   ambulancia: s(13000, 8000, 0.012, 11, 2160, 0.15, 1),
@@ -48,7 +49,7 @@ export const VEHICLES: Record<VehicleKind, Stock> = {
 
 /** Petrol in the tank, L, and whether the cylinder of compressed gas of Argentine taxis is there too. */
 export const TANK: Partial<Record<VehicleKind, { litres: number; diesel?: boolean; gas?: boolean }>> = {
-  auto: { litres: 35 }, taxi: { litres: 25, gas: true }, moto: { litres: 11 },
+  auto: { litres: 35 }, patrullero: { litres: 35 }, taxi: { litres: 25, gas: true }, moto: { litres: 11 },
   ambulancia: { litres: 55, diesel: true }, camion: { litres: 150, diesel: true }, colectivo: { litres: 190, diesel: true }, autobomba: { litres: 120, diesel: true },
 };
 

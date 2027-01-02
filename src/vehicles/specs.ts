@@ -1,4 +1,6 @@
-export type VehicleKind = 'auto' | 'taxi' | 'bici' | 'moto' | 'camion' | 'colectivo' | 'ambulancia' | 'autobomba';
+export type VehicleKind = 'auto' | 'taxi' | 'bici' | 'moto' | 'camion' | 'colectivo' | 'ambulancia' | 'autobomba' | 'patrullero';
+/** Those with beacons and a siren. */
+export const URGENT: ReadonlySet<VehicleKind> = new Set<VehicleKind>(['ambulancia', 'autobomba', 'patrullero']);
 
 export interface VehicleSpec {
   label: string;
@@ -52,6 +54,10 @@ export const SPECS: Record<VehicleKind, VehicleSpec> = {
   autobomba: {
     label: 'Autobomba', length: 7.9, width: 2.5, height: 3.15, wheelbase: 4.3, topSpeed: kmh(105), reverseSpeed: kmh(18),
     accel: 4.1, brake: 9.5, grip: 7.1, lock: 0.64, front: 0.42, cog: 1.15, drive: 'rear', leans: false, mass: 14500, camera: { distance: 13, height: 4.6 },
+  },
+  patrullero: {
+    label: 'Patrullero', length: 4.45, width: 1.75, height: 1.5, wheelbase: 2.6, topSpeed: kmh(175), reverseSpeed: kmh(38),
+    accel: 8.8, brake: 13.4, grip: 12, lock: 0.6, front: 0.59, cog: 0.54, drive: 'front', leans: false, mass: 1380, camera: { distance: 7.5, height: 2.4 },
   },
   camion: {
     label: 'Camion', length: 8.2, width: 2.4, height: 3.3, wheelbase: 4.8, topSpeed: kmh(100), reverseSpeed: kmh(18),
