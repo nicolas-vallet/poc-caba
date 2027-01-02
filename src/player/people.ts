@@ -49,6 +49,8 @@ export class People {
   target = 110;
   /** 0 dry … 1 downpour: umbrellas open, the others hurry, and fewer go out. */
   rain = 0;
+  /** Fires: everybody runs from within r metres, and some stop further away to look. */
+  alarms: { x: number; z: number; r: number }[] = [];
   private brollies: THREE.InstancedMesh;
   private walkers: Walker[][] = [[], []];
   private meshes: THREE.InstancedMesh[];
@@ -106,6 +108,18 @@ export class People {
       });
       return;
     }
+  }
+
+  /** Somebody gets out of a vehicle in a hurry. */
+  escape(x: number, z: number, heading: number): void {
+    const kind = this.random() < 0.5 ? 1 : 0, pick = (l: number[]) => l[Math.floor(this.random() * l.length)], pace = 1.1 + this.random() * 0.5;
+    const w: Walker = {
+      x, z, heading, speed: 3, pace, phase: 0, tall: (kind ? 0.93 : 1) + this.random() * 0.1 - 0.04, edge: this.graph.edges[0], s: 0, side: 1, out: 1.6, rest: 0, down: 0, push: [0, 0], flee: 0,
+      tint: [pick(TOPS), pick(BOTTOMS), pick(SKINS), pick(HAIRS)], task: null, brolly: -1, open: 0,
+    };
+    this.kinds.set(w, kind);
+    this.add(w, x, z, heading);
+    w.flee = 1.6 + this.random();
   }
 
   /** Sends the best placed person to the kerb to hail a taxi. `score` rates a spot, 0 to refuse it. */
@@ -311,7 +325,17 @@ export class People {
         w.flee = 0.5;
       }
     }
+    let look: { x: number; z: number } | null = null;
+    for (const a of this.alarms) {
+      const dx = w.x - a.x, dz = w.z - a.z, d = Math.hypot(dx, dz);
+      if (d < a.r) { w.heading = Math.atan2(dz, dx); w.flee = 0.7; } else if (d < a.r + 13 && !w.task && (w.pace * 977) % 1 < 0.55) look = a;
+    }
     if (w.flee > 0) want = 5;
+    else if (look) {
+      want = 0;
+      const a = Math.atan2(look.z - w.z, look.x - w.x) - w.heading;
+      w.heading += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 5);
+    }
     else if (w.task) {
       const dx = w.task.x - w.x, dz = w.task.z - w.z, d = Math.hypot(dx, dz);
       // Stays put until pushed well away.

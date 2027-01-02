@@ -40,6 +40,25 @@ export function crumple(g: THREE.BufferGeometry, dents: readonly Dent[]): void {
   p.needsUpdate = n.needsUpdate = c.needsUpdate = s.needsUpdate = true;
 }
 
+/**
+ * Burns the body around `from` (along the vehicle) over `reach` metres: paint blisters and turns
+ * black, then goes, and bare steel is left, rust, ash and soot. `level` is 1 at the end.
+ */
+export function char(g: THREE.BufferGeometry, from: number, reach: number, level: number, dx = 0): void {
+  const p = g.attributes.position, c = g.attributes.color, s = g.attributes.aSurf;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + dx, y = p.getY(i), z = p.getZ(i), n = bump(x * 0.35, y * 0.4, z * 0.35), d = Math.abs(x - from) / reach + n * 0.22 + (y < 0.35 ? 0.12 : 0);
+    const k = Math.min(1, Math.max(0, (1.12 - d) * 3));
+    if (k <= 0) continue;
+    // Rust where it burnt hottest, pale ash on top, soot below
+    const bare = Math.min(1, Math.max(0, (level - 0.45) * 2.2 - d * 0.35)), m = bump(x * 0.9 + 3, y * 0.7, z * 0.9 + 1), ash = Math.max(0, m) * bare, rust = Math.max(0, 0.35 - m) * bare;
+    const r = 0.018 + 0.17 * rust + 0.2 * ash, h = 0.017 + 0.062 * rust + 0.19 * ash, b = 0.016 + 0.022 * rust + 0.18 * ash;
+    c.setXYZ(i, c.getX(i) + (r - c.getX(i)) * k, c.getY(i) + (h - c.getY(i)) * k, c.getZ(i) + (b - c.getZ(i)) * k);
+    s.setXYZ(i, s.getX(i) + (0.9 - s.getX(i)) * k, s.getY(i) * (1 - k), k > 0.3 ? 0 : s.getZ(i));
+  }
+  c.needsUpdate = s.needsUpdate = true;
+}
+
 /** The state of one vehicle: what it has suffered and what still works. */
 export class Damage {
   /** 1 new … 0 wrecked. */

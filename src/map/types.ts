@@ -73,6 +73,9 @@ export interface HospitalData {
   bay?: [number, number, number, number];
 }
 
+/** A station of the fire brigade, which may be outside the zone. */
+export interface Station { name: string; address: string; x: number; z: number }
+
 export interface MapIndex {
   name: string;
   release: string;

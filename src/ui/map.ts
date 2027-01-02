@@ -7,6 +7,9 @@ const SCALE = 1; // px per metre in the pre-rendered plan
 /** Drawn over the map: a way to follow, its end, people waiting. */
 export interface Overlay { way: number[]; goal: { x: number; z: number } | null; dots: { x: number; z: number }[] }
 
+/** Fires, and the engines on their way. */
+export interface Blazes { fires: readonly { x: number; z: number }[]; engines: readonly { x: number; z: number }[] }
+
 /** Round minimap and full-screen plan, both cut from one pre-rendered drawing. */
 export class CityMap {
   private plan = document.createElement('canvas');
@@ -102,7 +105,33 @@ export class CityMap {
     }
   }
 
-  drawMini(x: number, z: number, heading: number, yaw: number, zoom: number, over?: Overlay): void {
+  private blazes(c: CanvasRenderingContext2D, b: Blazes, at: (x: number, z: number) => [number, number], px: number): void {
+    for (const f of b.fires) {
+      const [x, y] = at(f.x, f.z), s = 11 * px;
+      c.beginPath();
+      c.moveTo(x, y - s);
+      c.bezierCurveTo(x + s * 0.25, y - s * 0.35, x + s * 0.85, y - s * 0.1, x + s * 0.62, y + s * 0.5);
+      c.bezierCurveTo(x + s * 0.4, y + s, x - s * 0.4, y + s, x - s * 0.62, y + s * 0.5);
+      c.bezierCurveTo(x - s * 0.8, y, x - s * 0.3, y - s * 0.2, x, y - s);
+      c.fillStyle = '#ff6a1a';
+      c.strokeStyle = '#10151b';
+      c.lineWidth = 2.5 * px;
+      c.fill();
+      c.stroke();
+    }
+    for (const e of b.engines) {
+      const [x, y] = at(e.x, e.z), s = 6.5 * px;
+      c.beginPath();
+      c.rect(x - s, y - s, 2 * s, 2 * s);
+      c.fillStyle = '#d21f1a';
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2 * px;
+      c.fill();
+      c.stroke();
+    }
+  }
+
+  drawMini(x: number, z: number, heading: number, yaw: number, zoom: number, over?: Overlay, blazes?: Blazes): void {
     const el = this.mini, c = el.getContext('2d')!, n = el.width, k = (n / 300) * zoom;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#20242a';
@@ -118,12 +147,13 @@ export class CityMap {
         const dx = (hx - x) * k, dz = (hz - z) * k;
         if (Math.hypot(dx, dz) < n / 2 + 12) this.hospital(c, n / 2 + dx * Math.cos(q) - dz * Math.sin(q), n / 2 + dx * Math.sin(q) + dz * Math.cos(q), n * 0.03, h.gate?.[0] === hx);
       }
-    if (over) {
+    if (over || blazes) {
       const q = Math.cos(-yaw - Math.PI / 2) * k, s = Math.sin(-yaw - Math.PI / 2) * k;
       const at = (px: number, pz: number): [number, number] => [n / 2 + (px - x) * q - (pz - z) * s, n / 2 + (px - x) * s + (pz - z) * q];
       // What is off the map shows at its rim.
       const rim = (p: { x: number; z: number }) => { const l = Math.max(1, (Math.hypot(p.x - x, p.z - z) * k) / (n / 2 - 14)); return { x: x + (p.x - x) / l, z: z + (p.z - z) / l }; };
-      this.marks(c, { way: over.way, goal: over.goal && rim(over.goal), dots: over.dots.map(rim) }, at, n / 300);
+      if (over) this.marks(c, { way: over.way, goal: over.goal && rim(over.goal), dots: over.dots.map(rim) }, at, n / 300);
+      if (blazes) this.blazes(c, { fires: blazes.fires.map(rim), engines: blazes.engines.map(rim) }, at, n / 300);
     }
     this.arrow(c, n / 2, n / 2, heading - yaw - Math.PI / 2, n * 0.05);
     const a = -yaw - Math.PI / 2 - Math.PI / 2, r = n / 2 - 15;
@@ -138,7 +168,7 @@ export class CityMap {
     c.fillText('N', n / 2 + Math.cos(a) * r, n / 2 + Math.sin(a) * r + 1);
   }
 
-  drawFull(x: number, z: number, heading: number, stops: { x: number; z: number }[] = [], over?: Overlay): void {
+  drawFull(x: number, z: number, heading: number, stops: { x: number; z: number }[] = [], over?: Overlay, blazes?: Blazes): void {
     const el = this.full, dpr = Math.min(2, devicePixelRatio);
     el.width = el.clientWidth * dpr;
     el.height = el.clientHeight * dpr;
@@ -183,6 +213,7 @@ export class CityMap {
       c.fillText(h.short, px(h.x), pz(h.z) + 17 * dpr);
     }
     if (over) this.marks(c, over, (a, b) => [px(a), pz(b)], dpr);
+    if (blazes) this.blazes(c, blazes, (a, b) => [px(a), pz(b)], dpr);
     this.arrow(c, px(x), pz(z), heading, 10 * dpr);
   }
 

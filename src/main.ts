@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { ChaseCamera } from './camera';
+import { Brigade } from './fire/brigade';
+import { Fires } from './fire/fires';
+import { Flames } from './fire/flames';
+import { reach } from './fire/fuels';
+import { Soot } from './fire/soot';
+import { FireSound } from './fire/sound';
 import { Input } from './input';
 import { People } from './player/people';
 import { Figure, Player, RADIUS } from './player/player';
@@ -12,7 +18,7 @@ import { Fleet, type Vehicle } from './vehicles/fleet';
 import { type BusStop, BusNetwork } from './vehicles/buses';
 import { BUS, destination } from './vehicles/models';
 import { touchCircle } from './vehicles/physics';
-import { StreetGraph } from './vehicles/graph';
+import { along, progress, StreetGraph } from './vehicles/graph';
 import { Horns } from './vehicles/horn';
 import { Ambulances } from './vehicles/ambulances';
 import { Traffic } from './vehicles/traffic';
@@ -66,6 +72,14 @@ async function start(): Promise<void> {
     if (soil || wood) effects.shatter(x, 0.25, z, wood ? 22 : 9, wood ? 0.28 : 0.5);
     if (p.stuff.power && speed > 2) effects.shatter(x, y + 0.3, z, 0, 0, 14);
   };
+  // Fire: what burns, how it looks and sounds, and who puts it out.
+  const fires = new Fires({ vehicles: () => fleet.all, props, shops: (x, z, r) => city.shops(x, z, r), height: (x, z) => city.height(x, z) });
+  const flames = new Flames(), soot = new Soot(), roar = new FireSound();
+  const brigade = new Brigade(graph, fleet, traffic, city.stations, fires, {
+    push: (x, z, r) => city.collision.push(x, z, r), height: (x, z) => city.height(x, z), sight: (ax, az, bx, bz) => city.collision.sight(ax, 1.2, az, bx, 1.2, bz) === 1,
+  });
+  const broke = props.onBreak;
+  props.onBreak = (p, x, y, z, speed) => { broke(p, x, y, z, speed); if (p.stuff.power && speed > 2) fires.spark(x, z, 1.5); };
   city.onSignal = (x, z) => graph.addSignal(x, z);
   picture.onChange = (_, q) => {
     sky.setShadow(q.shadow);
@@ -74,6 +88,7 @@ async function start(): Promise<void> {
     traffic.buses = Math.round(q.cars / 5);
     people.target = q.people;
     falling.density = q.effects ? 1 : 0.5;
+    flames.density = q.effects ? 1 : 0.6;
   };
   const job = new TaxiJob(graph, city.net, people, () => fleet.all, (x, z) => city.inside(x, z));
   const taxi = new TaxiView(job);
@@ -83,7 +98,7 @@ async function start(): Promise<void> {
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 70, 0.5, 0.7, 1.3);
-  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, falling.group, taxi.group, props.group, player.figure.group, beam, beam.target);
+  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, falling.group, flames.group, brigade.group, taxi.group, props.group, player.figure.group, beam, beam.target);
   picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
@@ -108,7 +123,7 @@ async function start(): Promise<void> {
     job.drive(v.kind === 'taxi' ? v : null);
     player.figure.group.visible = false;
     if (v.spec.leans) rig.seat(rider.group);
-    if (v.kind === 'ambulancia') say('B : allumer ou éteindre le gyrophare', performance.now(), 5000);
+    if (v.kind === 'ambulancia' || v.kind === 'autobomba') say('B : allumer ou éteindre le gyrophare', performance.now(), 5000);
   };
   /** Takes a seat; somebody else drives. */
   const board = (v: Vehicle) => {
@@ -188,6 +203,7 @@ async function start(): Promise<void> {
     at.speed = 0;
     return true;
   };
+  const blazes = () => ({ fires: brigade.alarms, engines: brigade.engines.map((e) => e.v) });
   const togglePlan = (open: boolean) => {
     planOpen = open;
     $('plan').hidden = !open;
@@ -195,7 +211,7 @@ async function start(): Promise<void> {
       document.exitPointerLock?.();
       const at = riding ?? player;
       $('order').textContent = seat?.vehicle.kind === 'taxi' ? 'Où allons-nous ? Cliquez sur votre destination.' : seat ? 'Vous êtes dans le colectivo.' : job.busy ? `Course en cours : ${job.trip!.name}.` : 'Cliquez sur un endroit pour vous y rendre.';
-      map.drawFull(at.x, at.z, at.heading, network.stops, taxi.overlay());
+      map.drawFull(at.x, at.z, at.heading, network.stops, taxi.overlay(), blazes());
     }
   };
   $('full').addEventListener('click', (e) => {
@@ -247,16 +263,90 @@ async function start(): Promise<void> {
   };
   fleet.onCrash = (v, x, z, dv) => {
     effects.crash(x, 0.6, z, dv);
+    fires.jolt(v, dv, x, z);
     if (v === riding && !seat) player.health = Math.max(0.02, player.health - Math.max(0, dv - 6) * 0.03);
     if (v === riding && !seat) job.shock(dv);
     if (v === riding) shake = Math.max(shake, Math.min(0.35, dv * 0.03));
+  };
+  fires.onLight = (f) => {
+    const v = f.fuel.vehicle;
+    if (v && v === riding) say(seat ? 'Le véhicule prend feu !' : 'Le moteur est en feu ! F pour descendre, vite', performance.now(), 6000);
+  };
+  fires.onChar = (f, level) => {
+    const { vehicle: v, thing: t, stock } = f.fuel, was = Math.max(0, level - 1 / 8);
+    if (v) fleet.char(v, f.from, level);
+    else if (t) props.char(t, level, was, stock.melts);
+  };
+  fires.onEnd = (f) => flames.ended(f);
+  fires.onBang = (x, y, z, what) => {
+    roar.bang(x, y, z, what);
+    if (what === 'glass') effects.shatter(x, y + 0.6, z, 18, 0.85);
+    else flames.burst(x, y, z, what === 'tyre' ? 0.15 : what === 'fuel' ? 0.8 : 1);
+  };
+  brigade.onCall = (a) => say(`Incendie : ${city.net.address(a.x, a.z)}. Les bomberos partent de : ${a.station!.name}`, performance.now(), 6000);
+  /** Streets that a fire cuts, and people who run from it. */
+  let cutAt = 0;
+  const alert = (now: number) => {
+    if (now < cutAt) return;
+    cutAt = now + 700;
+    traffic.closed.clear();
+    people.alarms = [];
+    for (const s of fires.sources) {
+      if (s.power < 60) continue;
+      people.alarms.push({ x: s.x, z: s.z, r: Math.max(2.5, reach(s.power, 2.5)) + 1 });
+      if (s.power < 300) continue;
+      for (const e of graph.edges) {
+        const a = graph.nodes[e.from], b = graph.nodes[e.to];
+        if (Math.min(a.x, b.x) - 15 > s.x || Math.max(a.x, b.x) + 15 < s.x || Math.min(a.z, b.z) - 15 > s.z || Math.max(a.z, b.z) + 15 < s.z || traffic.closed.has(e)) continue;
+        const p = along(e.pts, progress(e.pts, s.x, s.z), 0);
+        if (Math.hypot(p.x - s.x, p.z - s.z) < e.road.width / 2 + 1.5) traffic.closed.add(e);
+      }
+    }
+  };
+  /** A driver brakes, then everybody gets out of a vehicle on fire. */
+  const evacuate = () => {
+    for (const f of fires.list) {
+      const v = f.fuel.vehicle, d = v?.driver;
+      if (!v || !d || v === riding) continue;
+      d.hold = true;
+      if (Math.abs(v.speed) > 0.6 && v.damage.health >= 0.15) continue;
+      v.driver = null;
+      v.speed = 0;
+      v.siren = false;
+      fleet.settle(v);
+      const c = Math.cos(v.heading), s = Math.sin(v.heading), n = v.kind === 'colectivo' ? 9 : v.kind === 'autobomba' ? 3 : 1 + Math.round(Math.random());
+      for (let i = 0; i < n; i++) {
+        const side = v.kind === 'colectivo' ? 1 : i % 2 ? 1 : -1, u = v.kind === 'colectivo' ? (i % 2 ? BUS.door[0] : BUS.door[1]) + (i - n / 2) * 0.25 : 0.4, w = side * (v.spec.width / 2 + 0.45 + 0.3 * Math.floor(i / 2));
+        people.escape(v.x + c * u - s * w, v.z + s * u + c * w, v.heading + side * (Math.PI / 2) + (Math.random() - 0.5));
+      }
+    }
+  };
+  /** Now and then a waste container burns somewhere in the area. How often is invented. */
+  let mishap = 200 + Math.random() * 200;
+  const mischief = (dt: number, x: number, z: number) => {
+    if ((mishap -= dt) > 0) return;
+    mishap = 20;
+    if (fires.list.length) return;
+    const a = Math.random() * Math.PI * 2, r = 60 + Math.random() * 80;
+    for (const f of fires.around(x + Math.cos(a) * r, z + Math.sin(a) * r, 25)) if (f.thing?.kind === 'dump' && fires.light(f)) { mishap = 300 + Math.random() * 300; return; }
+  };
+  let strain = 0;
+  /** What the fire does to the player: burns, and an engine pushed too hard once it is broken. */
+  const scald = (dt: number) => {
+    const at = riding ?? player, f = riding && fires.burning(riding);
+    const q = fires.flux(at.x, at.z, riding ?? undefined) * (riding && !riding.spec.leans ? 0.35 : 1) + (f ? 40 * Math.min(1, Math.max(0, f.most - 0.05) * 3) : 0);
+    if (q > 3.5 && player.health > 0) player.health = Math.max(0, player.health - (q - 3.5) * 0.011 * dt);
+    const v = riding && !seat ? riding : null, weak = v ? 0.33 - v.damage.health : 0;
+    if (!v || weak <= 0 || v.kind === 'bici' || f) { strain = Math.max(0, strain - dt * 0.2); return; }
+    strain += dt * (0.3 + weak * 2) * Math.min(1, Math.abs(v.speed) / 4 + Math.abs(v.pull) / 5);
+    if (strain > 13) { strain = 0; fires.smoulder(v, 1); }
   };
   const last2 = new Map<number, [number, number]>();
   /** Tyre marks and smoke of the vehicles around. */
   const traces = (dt: number) => {
     for (const v of fleet.close) {
       const h = v.damage.health;
-      if (h < 0.45 && Math.random() < dt * (h < 0.25 ? 16 : 7)) {
+      if (h < 0.45 && !v.burnt && Math.random() < dt * (h < 0.25 ? 16 : 7)) {
         const f = v.spec.length / 2 - 0.5;
         effects.smoke(v.x + Math.cos(v.heading) * f, Math.min(1.2, v.spec.height * 0.6), v.z + Math.sin(v.heading) * f, h);
       }
@@ -310,7 +400,7 @@ async function start(): Promise<void> {
         picture.set(QUALITIES[(QUALITIES.indexOf(picture.quality) + 1) % QUALITIES.length]);
         say(`Qualité d'image : ${picture.quality}`, now);
       }
-      if (riding?.kind === 'ambulancia' && !seat && input.hit('KeyB')) riding.siren = !riding.siren;
+      if ((riding?.kind === 'ambulancia' || riding?.kind === 'autobomba') && !seat && input.hit('KeyB')) riding.siren = !riding.siren;
       if (input.hit('KeyF') && player.down <= 0) {
         if (!riding) {
           const bus2 = openBus(), v = bus2 ?? fleet.nearest(player.x, player.z, 2.4);
@@ -346,6 +436,7 @@ async function start(): Promise<void> {
     if (horn) traffic.honk(horn);
     input.endFrame();
     if (!planOpen) traces(dt);
+    if (playing && !planOpen) scald(dt);
     if (player.health <= 0 && !faint) faint = now + 2200;
     if (faint && now > faint) { faint = 0; revive(now); }
     if (playing && !riding) {
@@ -371,7 +462,15 @@ async function start(): Promise<void> {
       const me = { x: at.x, z: at.z, r: riding ? 1 : RADIUS };
       traffic.pace = 1 - 0.2 * weather.wet;
       people.rain = weather.rain;
-      traffic.update(dt, sky.time, at.x, at.z, [...people.obstacles(), ...props.obstacles(), ...(riding ? [] : [me])]);
+      fires.wind = { x: weather.windX, z: weather.windZ };
+      fires.rain = weather.rain;
+      fires.update(dt);
+      fires.forget(at.x, at.z, 420);
+      mischief(dt, at.x, at.z);
+      alert(now);
+      evacuate();
+      traffic.update(dt, sky.time, at.x, at.z, [...people.obstacles(), ...props.obstacles(), ...fires.obstacles(), ...brigade.people(), ...(riding ? [] : [me])]);
+      brigade.update(dt, at.x, at.z);
       ambulances.update(dt, at.x, at.z);
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
       job.update(dt, sky.hour);
@@ -407,7 +506,7 @@ async function start(): Promise<void> {
 
     taxi.update(dt);
     sky.update(planOpen ? 0 : dt, riding ? new THREE.Vector3(riding.x, 0, riding.z) : player.figure.group.position);
-    if (playing && !planOpen) map.drawMini(at.x, at.z, at.heading, chase.yaw, riding ? 0.75 : 1.2, taxi.overlay());
+    if (playing && !planOpen) map.drawMini(at.x, at.z, at.heading, chase.yaw, riding ? 0.75 : 1.2, taxi.overlay(), blazes());
     if (now > hudAt) {
       hudAt = now + 120;
       $('street').textContent = city.net.address(at.x, at.z);
@@ -444,7 +543,10 @@ async function start(): Promise<void> {
     effects.wind.z = weather.windZ;
     falling.update(planOpen ? 0 : dt, weather, sky.day, sky.flash, camera, renderer.domElement.height, riding);
     effects.update(dt, renderer.domElement.height);
+    flames.update(planOpen ? 0 : dt, fires, brigade.jets, camera);
+    soot.update(dt, fires, at.x, at.z);
     horns.update(camera);
+    roar.update(dt, horns.output, fires, brigade.jets, [...fleet.all].filter((v) => v.siren && v.damage.health > 0.15), camera.position.x, camera.position.z);
     picture.render(dt);
   };
 
@@ -455,7 +557,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, ambulances, people, graph, network, effects, picture, weather, camera, player, board, get seat() { return seat; }, job, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, camera, player, board, get seat() { return seat; }, job, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

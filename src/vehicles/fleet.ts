@@ -5,7 +5,7 @@ import type { City } from '../world/city';
 import { clearOfCrossings } from '../world/tileMesh';
 import { liveryOf, slots } from './ambulances';
 import { flash, type Look, paintCount, parkedMesh, Rig, specOf } from './models';
-import { Damage, crumple, type Dent } from './damage';
+import { char, Damage, crumple, type Dent } from './damage';
 import { type Air, CALM, collideWalls, type Contact, type Controls, forward, gyration, resolve, type Solid, stepVehicle, touch, touchCircle, type VehicleState } from './physics';
 import { SPECS, type VehicleKind } from './specs';
 import type { Driver } from './traffic';
@@ -17,6 +17,12 @@ const PARKED: Controls = { throttle: 0, steer: 0, handbrake: true };
 /** Two-wheelers without their rider, kg. */
 const EMPTY: Partial<Record<VehicleKind, number>> = { bici: 15, moto: 140 };
 let serial = 0;
+/** Windows go first, then the lettering and the lamps on the roof. */
+const strip = (o: THREE.Object3D, level: number): THREE.Object3D[] => {
+  const res: THREE.Object3D[] = [];
+  o.traverse((c) => { if ((c.name === 'glass' && level > 0.2) || (['boards', 'sign', 'beacons'].includes(c.name) && level > 0.45)) res.push(c); });
+  return res;
+};
 
 export class Vehicle implements VehicleState, Solid {
   vx = 0;
@@ -32,6 +38,9 @@ export class Vehicle implements VehicleState, Solid {
   siren = false;
   /** Lies on the ground, in the hands of props.ts. */
   fallen = false;
+  /** How far it has burnt, 0 … 1, and how much it has sunk on its rims. */
+  burnt = 0;
+  sunk = 0;
   /** Set while the computer drives. */
   driver: Driver | null = null;
   readonly damage = new Damage();
@@ -64,7 +73,7 @@ export class Vehicle implements VehicleState, Solid {
 
   place(y = 0): void {
     const o = this.rig?.group ?? this.mesh;
-    o.position.set(this.x, y, this.z);
+    o.position.set(this.x, y - this.sunk, this.z);
     o.rotation.y = -this.heading;
   }
 
@@ -177,7 +186,7 @@ export class Fleet {
   nearest(x: number, z: number, within: number): Vehicle | null {
     let best: Vehicle | null = null, d = within;
     for (const v of this.near) {
-      if (v.fallen && v.kind !== 'bici' && v.kind !== 'moto') continue;
+      if ((v.fallen && v.kind !== 'bici' && v.kind !== 'moto') || v.burnt > 0.2) continue;
       const e = v.distance(x, z);
       if (e < d) { d = e; best = v; }
     }
@@ -195,7 +204,7 @@ export class Fleet {
       v.mesh.geometry = v.mesh.userData[close ? 'near' : 'far'];
       if (glass) glass.visible = close && !glass.userData.off;
       v.mesh.castShadow = d < 95;
-      if (v.kind === 'ambulancia') flash(v.rig?.group ?? v.mesh, v.siren && v.damage.health > 0.15);
+      if (v.kind === 'ambulancia' || v.kind === 'autobomba') flash(v.rig?.group ?? v.mesh, v.siren && v.damage.health > 0.15);
       if (d < REACH) this.near.push(v);
     }
   }
@@ -222,6 +231,19 @@ export class Fleet {
     if (!dent) return;
     this.wound(v, [dent]);
     this.onCrash(v, c.x, c.z, dv);
+  }
+
+  /** Shows how far a fire that started at `from` has gone. */
+  char(v: Vehicle, from: number, level: number): void {
+    const own = v.mesh.userData as Look, reach = v.spec.length * (0.12 + level);
+    if (!own.own) Object.assign(own, { own: true, near: own.near.clone(), far: own.far.clone() });
+    char(own.near, from, reach, level);
+    char(own.far, from, reach, level);
+    v.rig?.char(from, reach, level);
+    v.burnt = level;
+    if (level > 0.4 && !v.spec.leans) { v.sunk = Math.min(0.13, (level - 0.4) * 0.3); v.place(this.city.height(v.x, v.z)); }
+    for (const o of [v.mesh, v.rig?.group])
+      for (const c of o ? strip(o, level) : []) c.removeFromParent();
   }
 
   /** Shows new dents on the model. */

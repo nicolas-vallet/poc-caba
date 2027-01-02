@@ -1,4 +1,4 @@
-export type VehicleKind = 'auto' | 'taxi' | 'bici' | 'moto' | 'camion' | 'colectivo' | 'ambulancia';
+export type VehicleKind = 'auto' | 'taxi' | 'bici' | 'moto' | 'camion' | 'colectivo' | 'ambulancia' | 'autobomba';
 
 export interface VehicleSpec {
   label: string;
@@ -48,6 +48,10 @@ export const SPECS: Record<VehicleKind, VehicleSpec> = {
   ambulancia: {
     label: 'Ambulance', length: 5.9, width: 2, height: 2.72, wheelbase: 3.65, topSpeed: kmh(140), reverseSpeed: kmh(25),
     accel: 3.9, brake: 8, grip: 6.6, lock: 0.64, front: 0.5, cog: 0.85, drive: 'rear', leans: false, mass: 3400, camera: { distance: 10, height: 3.6 },
+  },
+  autobomba: {
+    label: 'Autobomba', length: 7.9, width: 2.5, height: 3.15, wheelbase: 4.3, topSpeed: kmh(105), reverseSpeed: kmh(18),
+    accel: 2.6, brake: 6.5, grip: 4.9, lock: 0.64, front: 0.42, cog: 1.15, drive: 'rear', leans: false, mass: 14500, camera: { distance: 13, height: 4.6 },
   },
   camion: {
     label: 'Camion', length: 8.2, width: 2.4, height: 3.3, wheelbase: 4.8, topSpeed: kmh(100), reverseSpeed: kmh(18),

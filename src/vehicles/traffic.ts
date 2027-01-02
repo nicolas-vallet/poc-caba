@@ -100,6 +100,8 @@ export class Traffic {
   private rank = new Map<Vehicle, number>();
   /** Who is in each street. */
   private inside = new Map<Edge, Vehicle[]>();
+  /** Streets cut by a fire: nobody turns into them if there is another way, and nobody disappears in front of them. */
+  closed = new Set<Edge>();
   /** Somebody sounds the horn; `long` for an angry one. */
   onHonk: (v: Vehicle, long: boolean) => void = () => {};
   /** When the last horns of the drivers were heard. */
@@ -116,7 +118,7 @@ export class Traffic {
   }
 
   private choose(e: Edge): Edge | null {
-    const out = this.graph.nodes[e.to].out.filter((o) => o.drivable && o.to !== e.from);
+    const ways = this.graph.nodes[e.to].out.filter((o) => o.drivable && o.to !== e.from), open = ways.filter((o) => !this.closed.has(o)), out = open.length ? open : ways;
     if (!out.length) return null;
     const a = along(e.pts, e.length, 0).angle;
     const weight = (o: Edge) => 0.25 + Math.max(0, Math.cos(along(o.pts, 0, 0).angle - a)) * 3 + o.road.width * 0.06;
@@ -320,7 +322,7 @@ export class Traffic {
       const v = this.cars[i];
       if (!v.driver) this.cars.splice(i, 1); // taken by the player
       else if (v === this.keep) continue;
-      else if (Math.hypot(v.x - x, v.z - z) > DROP || v.driver.waited > 45 && (v.driver.goal === null || v.kind === 'ambulancia') && !v.driver.hold) { this.retire(v); this.cars.splice(i, 1); }
+      else if (Math.hypot(v.x - x, v.z - z) > DROP || v.driver.waited > 45 && (v.driver.goal === null || v.kind === 'ambulancia') && !v.driver.hold && !(this.closed.size && Math.hypot(v.x - x, v.z - z) < 90)) { this.retire(v); this.cars.splice(i, 1); }
     }
     const solid = [...this.fleet.all].filter((v) => Math.hypot(v.x - x, v.z - z) < DROP + 20);
     // Everybody gives way to a siren.
@@ -349,6 +351,10 @@ export class Traffic {
     d.s = progress(d.edge.pts, v.x, v.z);
     d.urge -= dt;
     d.settled -= dt;
+    if (d.next && this.closed.has(d.next) && !d.plan && d.edge.length - d.s > 14) {
+      const other = this.choose(d.edge);
+      if (other && other !== d.next && !this.closed.has(other)) { d.next = other; d.nextLane = laneOffset(other, false, this.random()); }
+    }
     const hurry = d.urge > 0;
     const half = v.spec.length / 2, left = d.edge.length - d.s, node = this.graph.nodes[d.edge.to];
     const cls = d.edge.road.cls;

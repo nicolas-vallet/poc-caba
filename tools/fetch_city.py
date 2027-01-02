@@ -31,6 +31,8 @@ FILES = {
     "subte.csv": "bocas-de-subte/bocas-de-subte.csv",
     "monuments.csv": "monumentos/monumentos.csv",
     "cycle_lanes.geojson": "transporte-y-obras-publicas/ciclovias/ciclovias_WGS84.geojson",
+    # Fire stations: see fire_stations.py
+    "stations.csv": "cuarteles-y-destacamentos-de-bomberos/cuarteles-y-destacamentos-de-bomberos-de-policia-federal-argentina.csv",
     "park_trees.csv": "arbolado-en-espacios-verdes/arbolado-en-espacios-verdes.csv",
 }
 

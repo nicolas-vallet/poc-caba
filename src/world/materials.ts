@@ -31,6 +31,11 @@ export const world = {
   /** Street lighting seen from above, and the square it covers: x, z, size. */
   uLampMap: { value: blank as THREE.Texture },
   uLampArea: { value: new THREE.Vector3(0, 0, 1) },
+  /** The strongest fires: place, and light. */
+  uFire: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
+  /** Seen from above: scorched ground, height of the soot on the walls, and the square covered. See fire/soot.ts. */
+  uSootMap: { value: blank as THREE.Texture },
+  uSootArea: { value: new THREE.Vector3(0, 0, 0) },
   uEmit: { value: Array.from({ length: 12 }, () => new THREE.Color(0)) },
 };
 export const night = world.uNight;
@@ -60,6 +65,8 @@ interface Patch {
   pools?: Pools;
   /** Drawn over the ground: leaves the mirror mask alone. */
   over?: boolean;
+  /** Things that come and go: what has burnt there did not burn them. */
+  clean?: boolean;
   /** Changes `material` before the lights. */
   coat?: string;
 }
@@ -89,15 +96,17 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWorld;
-        uniform float uNight; uniform float uTime; uniform sampler2D uLampMap; uniform vec3 uLampArea; uniform vec3 uEmit[12]; uniform vec3 uWet; uniform float uMirror;
+        uniform float uNight; uniform float uTime; uniform sampler2D uLampMap; uniform vec3 uLampArea; uniform vec3 uEmit[12]; uniform vec3 uWet; uniform float uMirror; uniform vec4 uFire[4];
         ${maps}
         float pRough, pMetal, pAO, pFilm, pMirror, pSheen; vec3 pGlow, pNormal;
         float h1(vec2 p) { vec3 a = fract(vec3(p.xyx) * .1031); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
         ${p.pools ? RIPPLES + WATER : ''}
+        ${p.clean ? '' : SOOT}
         ${p.head ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         pRough = roughness; pMetal = metalness; pAO = 1.0; pFilm = pMirror = 0.0; pSheen = 1.0; pGlow = vec3(0.0); pNormal = vec3(0.0);
         ${p.body ?? ''}
+        ${p.clean ? '' : 'blacken(diffuseColor.rgb);'}
         ${p.wet ? soak(p.wet, p.pools) : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = pRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = pMetal;')
@@ -121,10 +130,37 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
           // Lamps mirrored by the film of water
           reflectedLight.indirectSpecular += lamp * lamp * pFilm * 0.5 * fall * uNight;
           reflectedLight.indirectDiffuse += diffuseColor.rgb * (1.0 - 0.7 * metalnessFactor) * lamp * lamp * 2.4 * fall * facing * uNight * mix(0.6, 1.0, pAO);
+          if (uFire[0].w > 0.0) {
+            float blaze = 0.0;
+            for (int i = 0; i < 4; i++) { vec3 d = uFire[i].xyz - vWorld; float r2 = dot(d, d) + 1.5; blaze += uFire[i].w * (0.18 + 0.82 * max(0.0, dot(nW, d) * inversesqrt(r2))) / r2; }
+            reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.0, 0.4, 0.1) * blaze * mix(0.4, 1.0, pAO);
+            reflectedLight.indirectSpecular += vec3(1.0, 0.4, 0.1) * blaze * 0.05 * (1.0 - roughnessFactor);
+          }
         }`);
   };
   return m;
 }
+
+/** What fires leave on the ground, and above it on the walls. */
+const SOOT = /* glsl */ `
+  uniform sampler2D uSootMap; uniform vec3 uSootArea;
+  float mottle(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + 1.0), f.x), f.y); }
+  void blacken(inout vec3 c) {
+    if (uSootArea.z <= 0.0) return;
+    vec2 at = (vWorld.xz - uSootArea.xy) / uSootArea.z + 0.5;
+    if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) return;
+    vec2 s = texture2D(uSootMap, at).rg;
+    if (s.r + s.g < 0.004) return;
+    vec2 side = vec2(vWorld.x + vWorld.z, vWorld.y);
+    bool ground = vWorld.y < 0.45;
+    float n = ground ? mottle(vWorld.xz * 2.1) * 0.6 + mottle(vWorld.xz * 7.0) * 0.4 : mottle(side * vec2(1.6, 0.45)) * 0.65 + mottle(side * vec2(6.0, 2.0)) * 0.35;
+    float high = s.g * 14.0, k = ground ? s.r : smoothstep(high, high * 0.3, vWorld.y) * smoothstep(0.0, 0.12, s.g);
+    k = clamp(k * 1.5 - n * 0.55 * (1.0 - k * 0.6), 0.0, 1.0);
+    c = mix(c, vec3(0.011, 0.010, 0.009) * (0.7 + n), k * 0.95);
+    pRough = mix(pRough, 0.92, k); pMetal *= 1.0 - k; pGlow *= 1.0 - k;
+  }
+`;
 
 /** Rings spread by the drops in standing water; returns the slope of the surface. */
 const RIPPLES = /* glsl */ `
@@ -471,14 +507,14 @@ export const materials = {
   }),
   /** Same, without weathering and with two visible faces. */
   vehicle: patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide, clearcoat: 1, clearcoatRoughness: 0.05 }), {
-    key: 'vehicle', ...SURF_VERTEX, head: 'varying vec3 vSurf;',
+    key: 'vehicle', clean: true, ...SURF_VERTEX, head: 'varying vec3 vSurf;',
     body: 'pRough = vSurf.x; pMetal = vSurf.y; pGlow = uEmit[int(vSurf.z + 0.5)];',
     // Varnish on paint and glass only, not on rubber, plastic or cloth
     coat: 'material.clearcoat *= 1.0 - smoothstep(0.4, 0.55, vSurf.x);',
   }),
   /** Windows of vehicles: one sees inside. */
   glass: patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.03 }), {
-    key: 'glass', ...SURF_VERTEX, head: 'varying vec3 vSurf;', body: 'pRough = vSurf.x; pMetal = vSurf.y;',
+    key: 'glass', clean: true, ...SURF_VERTEX, head: 'varying vec3 vSurf;', body: 'pRough = vSurf.x; pMetal = vSurf.y;',
   }),
   asphalt: patch(std({}), {
     key: 'asphalt', wet: 1, pools: 'road', surfaces: ['asphalt'], head: GROUND,
@@ -526,7 +562,7 @@ export const materials = {
   }),
   /** Walking people: see people.ts. */
   people: patch(std({ vertexColors: true, roughness: 0.8 }), {
-    key: 'people',
+    key: 'people', clean: true,
     vertexHead: `attribute vec4 aJoint; attribute float aPart; attribute vec4 aGait; attribute vec3 aTop; attribute vec3 aBottom; attribute vec3 aSkin; attribute vec3 aHair;
       varying vec3 vTint;
       mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }`,

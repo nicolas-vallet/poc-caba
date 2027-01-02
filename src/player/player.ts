@@ -7,29 +7,31 @@ import { bodyPieces, HIP, KNEE, Part, type Piece, SEGMENTS, SHOULDER } from './b
 export const RADIUS = 0.32;
 const WALK = 2, RUN = 6.2;
 
-const LOOK: Record<Part, [hex: number, roughness: number]> = {
+export type Look = Record<Part, [hex: number, roughness: number]>;
+const LOOK: Look = {
   [Part.Top]: [0xf1f1ee, 0.85], [Part.Bottom]: [0x1d2940, 0.9], [Part.Skin]: [0xc99272, 0.6], [Part.Hair]: [0x1c120c, 0.55], [Part.Shoe]: [0x16171a, 0.6],
 };
 
 /** The player, in the colours of the Argentine shirt. Faces +x. */
 export class Figure {
   readonly group = new THREE.Group();
-  private legs: THREE.Group[] = [];
-  private knees: THREE.Group[] = [];
-  private arms: THREE.Group[] = [];
-  private torso = new THREE.Group();
+  protected legs: THREE.Group[] = [];
+  protected knees: THREE.Group[] = [];
+  protected arms: THREE.Group[] = [];
+  protected torso = new THREE.Group();
 
-  constructor() {
+  /** `gear` is added to the trunk, in place of the stripes of the shirt. */
+  constructor(look: Look = LOOK, gear: THREE.BufferGeometry[] | null = null) {
     const pieces = bodyPieces(false, false);
     const mesh = (parent: THREE.Object3D, list: THREE.BufferGeometry[], dy: number, dz = 0) => {
       const o = new THREE.Mesh(mergeGeometries(list).translate(0, -dy, -dz), materials.solid);
       o.castShadow = o.receiveShadow = true;
       parent.add(o);
     };
-    const dress = (p: Piece) => finish(p.geo, LOOK[p.part][0], [LOOK[p.part][1], 0, 0]);
+    const dress = (p: Piece) => finish(p.geo, look[p.part][0], [look[p.part][1], 0, 0]);
     const trunk = pieces.filter((p) => p.limb === 0).map(dress);
     // Sky-blue stripes of the shirt
-    for (const g of trunk.slice(0, 1)) {
+    for (const g of gear ? [] : trunk.slice(0, 1)) {
       const at = g.attributes.position, c = g.attributes.color, blue = new THREE.Color(0x5b9bd5);
       for (let i = 0; i < at.count; i += 3) {
         const z = at.getZ(i) + at.getZ(i + 1) + at.getZ(i + 2), x = (at.getX(i) + at.getX(i + 1) + at.getX(i + 2)) / 0.68;
@@ -37,7 +39,7 @@ export class Figure {
       }
     }
     this.torso.position.y = HIP;
-    mesh(this.torso, trunk, HIP);
+    mesh(this.torso, [...trunk, ...(gear ?? []).map((g) => (trunk[0].index ? g : g.index ? g.toNonIndexed() : g))], HIP);
     this.group.add(this.torso);
     for (const side of [-1, 1] as const) {
       const arm = new THREE.Group(), leg = new THREE.Group(), knee = new THREE.Group();

@@ -27,6 +27,7 @@ from shapely.geometry import LineString, Point, box, shape
 from shapely.geometry.polygon import orient
 from shapely.ops import substring, unary_union
 
+import fire_stations
 from decor import Decor
 from hospitals import Hospitals
 
@@ -929,3 +930,4 @@ if __name__ == "__main__":
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     Builder(a.area, a.raw, a.city).write(a.out)
+    fire_stations.write(a.city / "stations.csv", a.out)

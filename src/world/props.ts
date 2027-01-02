@@ -37,7 +37,7 @@ export interface Prop {
 }
 
 /** Something set in motion, until its tile is forgotten. */
-interface Item { owner: string; kind: string; body: Body; object: THREE.Object3D; stuff: Stuff | null; vehicle: Vehicle | null; floor: number; fx: number; fz: number; rest: number; own: boolean }
+interface Item { owner: string; kind: string; body: Body; object: THREE.Object3D; stuff: Stuff | null; vehicle: Vehicle | null; floor: number; fx: number; fz: number; rest: number; own: boolean; /** The thing it was while it stood. */ from?: Prop }
 
 type Ground = { collision: CollisionWorld; height: (x: number, z: number) => number };
 export type Strike = (v: Vehicle, c: Contact, impulse: number) => void;
@@ -134,7 +134,7 @@ export class Props {
     for (const o of p.copies ?? []) { const m = pick(o, p.x - p.ox, p.y + body.cog, p.z - p.oz); if (m) g.add(m); }
     for (const o of g.children) o.castShadow = o.receiveShadow = true;
     this.onBreak(p, x, y, z, speed);
-    return this.put({ owner, kind: p.kind, body, object: g, stuff: p.stuff, vehicle: null, floor: p.y, fx: p.x, fz: p.z, rest: 0, own: true });
+    return this.put({ owner, kind: p.kind, body, object: g, stuff: p.stuff, vehicle: null, floor: p.y, fx: p.x, fz: p.z, rest: 0, own: true, from: p });
   }
 
   private put(o: Item): Item {
@@ -146,6 +146,25 @@ export class Props {
     if (!o.vehicle) this.group.add(o.object);
     this.draw(o);
     return o;
+  }
+
+  /** Burns a thing a little more: `level` from 0 to 1, of which `was` already shows. `melts` is what is left of its height at the end. */
+  char(p: Prop | Item, level: number, was: number, melts = 1): void {
+    const k = Math.min(1, (level - was) / (1 - was) * 1.3), sink = (1 - (1 - melts) * level) / (1 - (1 - melts) * was);
+    const o = 'owner' in p ? p : this.items.find((i) => i.from === p);
+    if (o) {
+      o.object.traverse((m) => {
+        if (m instanceof THREE.InstancedMesh) { tarnish(m, 0, k, level); return; }
+        if (!(m instanceof THREE.Mesh)) return;
+        if (!o.own && !m.userData.own) { m.geometry = m.geometry.clone(); m.userData.own = true; }
+        blacken(m.geometry, 0, m.geometry.attributes.position.count, k);
+      });
+      o.object.scale.y = Math.max(0.05, 1 - (1 - melts) * level);
+      return;
+    }
+    const s = p as Prop;
+    for (const { slot, from, count } of [...s.pieces, ...(s.wires ?? [])]) if (slot.geometry && count) blacken(slot.geometry, from, count, k, s.y, sink);
+    for (const c of s.copies ?? []) tarnish(c.mesh, c.index, k, level);
   }
 
   /** A bicycle or a motorbike left standing is knocked over. */
@@ -383,6 +402,29 @@ const touched = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, fr
   b.addUpdateRange(from * b.itemSize, count * b.itemSize);
   b.needsUpdate = true;
 };
+
+/** Carbon on some vertices, which also sink towards `floor` when the thing melts. */
+function blacken(g: THREE.BufferGeometry, from: number, count: number, k: number, floor = 0, sink = 1): void {
+  const c = g.attributes.color as THREE.BufferAttribute, s = g.attributes.aSurf as THREE.BufferAttribute | undefined, p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = from; i < from + count; i++) {
+    if (c) { const n = 0.012 + 0.03 * Math.abs(Math.sin(i * 12.9898) * 43.7 % 1); c.setXYZ(i, c.getX(i) + (n - c.getX(i)) * k, c.getY(i) + (n - c.getY(i)) * k, c.getZ(i) + (n - c.getZ(i)) * k); }
+    if (s) s.setXYZ(i, s.getX(i) + (0.92 - s.getX(i)) * k, s.getY(i) * (1 - k), 0);
+    if (sink < 1) p.setY(i, floor + (p.getY(i) - floor) * sink);
+  }
+  if (c) touched(c, from, count);
+  if (s) touched(s, from, count);
+  if (sink < 1) touched(p, from, count);
+}
+
+/** The same for one copy of an instanced mesh: bark turns black, leaves are gone half way. */
+function tarnish(mesh: THREE.InstancedMesh, i: number, k: number, level: number): void {
+  const leaves = !!mesh.geometry.attributes.aShade, m = new THREE.Matrix4(), c = new THREE.Color();
+  if (mesh.instanceColor) { mesh.getColorAt(i, c); mesh.setColorAt(i, c.lerp(new THREE.Color(0.03, 0.026, 0.022), k)); mesh.instanceColor.needsUpdate = true; }
+  if (!leaves || level < 0.5) return;
+  mesh.getMatrixAt(i, m);
+  mesh.setMatrixAt(i, m.multiply(new THREE.Matrix4().makeScale(0, 0, 0)));
+  mesh.instanceMatrix.needsUpdate = true;
+}
 
 /** Folds vertices of a merged mesh into a point, which draws nothing. */
 function hide({ slot, from, count }: Piece): void {

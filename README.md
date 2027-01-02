@@ -21,13 +21,13 @@ npm run build    # site statique dans dist/
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
 | H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
-| B | au volant d'une ambulance : gyrophare |
+| B | au volant d'une ambulance ou d'un camion de pompiers : gyrophare et sirène |
 | L | au volant d'un taxi : libre ou hors service |
 | T | avancer l'heure de 2 h |
 | C | changer le temps qu'il fait |
 | G | qualité d'image : basse, moyenne, haute |
 
-Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo, ambulance. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés ou en circulation se conduisent aussi.
+Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo, ambulance, et le camion des bomberos quand il y a un incendie. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés ou en circulation se conduisent aussi.
 
 Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
 
@@ -42,6 +42,19 @@ Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuage
 Dix hôpitaux et cliniques sont sur le plan et la mini-carte (un H ; bord vert pour ceux qui ont une guardia) : Hospital Italiano, Sanatorio Güemes, Sanatorio Franchin, Hospital Naval, Hospital de Odontología Dueñas, Policlínico UOM, Clínica de la Ciudad, Sanatorio Dupuytren, Clínica San Jerónimo, Hospital de Asma y Alergia. Ramos Mejía et Durand, juste au-delà de la zone jouable, attendent un agrandissement. Après un accident mortel, on se réveille devant la guardia la plus proche.
 
 Les ambulances attendent devant l'Italiano et le Güemes, partent sur un appel, s'y arrêtent, puis reviennent. Trois circulent autour d'une guardia, une seule ailleurs. Gyrophare allumé, elles vont plus vite, passent les feux rouges quand le carrefour est libre, et les autres leur cèdent le passage. Elles se conduisent. Pour un futur mode secours, `src/vehicles/ambulances.ts` offre `send` (envoyer à un endroit), `bring` (ramener à un hôpital) et `closest` (hôpital le plus proche).
+
+## Feu et pompiers
+
+Chaque chose qui brûle a une réserve d'énergie, une puissance maximale, une vitesse de montée et un seuil d'inflammation (`src/fire/`). La chaleur rayonnée décroît avec la distance, le vent couche les flammes et attise, la pluie freine, le toit et les vitres d'un véhicule protègent d'abord l'intérieur.
+
+- **Allumage** : un choc violent sur un moteur déjà abîmé, un réservoir percé près d'une étincelle, un poteau électrique arraché, un moteur à bout de souffle que l'on force, ou de temps en temps un conteneur à déchets (fréquence **inventée**). Un petit choc sur une voiture saine ne l'allume jamais.
+- **Propagation** : aux véhicules, arbres, conteneurs, sacs, terrasses, abribus et commerces assez proches, et le long d'une traînée d'essence. À 50 cm, la voiture voisine s'enflamme au bout de 9 minutes de feu dans la simulation, contre 8 environ dans l'essai de référence ; de l'autre côté de la rue, jamais.
+- **Dégâts** : peinture grillée, pneus et vitres qui éclatent, carcasse affaissée, conteneurs fondus, arbres nus, chaussée et façades noircies. Les murs des immeubles ne s'effondrent pas.
+- **Fin** : le feu meurt quand il n'a plus de combustible. Une voiture seule brûle 44 minutes, soit moins de 4 minutes de jeu ; entourée de choses inflammables, elle les allume et l'incendie dure.
+- **Pompiers** : un passant appelle, l'engin part de la vraie caserne la plus proche, deux lances de 475 L/min refroidissent le foyer. Arrêter l'eau trop tôt laisse repartir le feu. Un grand incendie fait venir un second engin.
+- **Gens** : les conducteurs s'arrêtent et sortent, les passants fuient ou regardent de loin, la circulation évite la rue. Le joueur se brûle s'il approche trop.
+
+Le feu va **12 fois plus vite** que dans la réalité (`PACE` dans `fuels.ts`), comme les journées du jeu. Sources : puissance moyenne de 4,15 MW au plus fort sur 148 essais de voitures ([Fire Technology, 2025](https://link.springer.com/article/10.1007/s10694-025-01701-5)) ; seuils d'inflammation et distance entre voitures, rapport BRANZ SR 255.
 
 ## Chauffeur de taxi
 
@@ -68,6 +81,9 @@ La qualité d'image commence à « haute » et baisse d'elle-même si la machine
 | Grilles des places, terrains de jeu et de sport | OpenStreetMap pour l'emplacement ; jeux, bancs et lignes **inventés** |
 | Hôpitaux : nom, adresse, bâtiment | OpenStreetMap, Overture et la Ville. Guardia attestée pour l'Italiano (Gascón 450) et le Güemes (Acuña de Figueroa 1240), **supposée** pour le Franchin et le Naval. Le Güemes prend les 21 étages relevés à ses portes, sur toute son emprise (**approximatif**) ; son héliport est réel |
 | Portes, enseignes des hôpitaux, places d'ambulances | **Inventées**, près de l'adresse réelle |
+| Casernes des bomberos : nom, adresse, position | Jeu de données de la Ville (7 casernes autour d'Almagro). L'engin part de la plus proche ; son temps de trajet est **raccourci** |
+| Feu : puissance, durée, seuils d'inflammation | Ordres de grandeur d'essais publiés pour les voitures ; **estimés** pour les autres véhicules, les arbres, le mobilier et les commerces (`src/fire/fuels.ts`) |
+| Camion et équipement des bomberos, nombre de sapeurs, composition du mobilier qui brûle | **Inventés** ; gyrophares rouges, comme le veut la loi 24.449 (art. 32) |
 | Ambulances | Gabarit d'une Mercedes-Benz Sprinter, modèle que la Ville emploie ; gyrophares verts, comme le veut la loi 24.449 (art. 32). Livrées et trajets **inventés** |
 | Terrasses, potelets, arceaux, poteaux et câbles, poubelles, fresques, affiches, pots de fleurs, linge | **Inventés** (6e valeur à 1 dans la liste `d` des tuiles) |
 | Passages piétons, feux, stations Ecobici | OpenStreetMap (position ramenée au trottoir le plus proche) |
@@ -100,10 +116,12 @@ tools/extract_buses.py    tire des horaires officiels les lignes qui traversent 
 tools/build_map.py        en fait des tuiles de 250 m dans public/map/
 tools/decor.py            place le décor des rues et des places
 tools/hospitals.py        hôpitaux : bâtiments, portes, places d'ambulances
+tools/fire_stations.py    casernes de pompiers autour de la zone
 tools/areas.json          zones : nom, emprise, point de départ
 src/map/                  format des tuiles, projection, réseau de rues
 src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, météo, image finale
 src/vehicles/             caractéristiques, physique, modèles, dégâts, livrées, lignes de bus, circulation
+src/fire/                 combustibles, propagation, flammes et fumée, suie, sons, pompiers
 src/taxi/                 tarif officiel, courses, taximètre à l'écran
 src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```

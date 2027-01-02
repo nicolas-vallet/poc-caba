@@ -3,7 +3,7 @@ import type { Vehicle } from './fleet';
 
 /** Notes of each horn, Hz. Cars have one of several pairs. */
 const CARS = [[400, 500], [435, 545], [350, 440], [415, 520]];
-const NOTES: Record<string, number[] | undefined> = { moto: [540], camion: [185, 233, 294], colectivo: [220, 277, 330], ambulancia: [370, 466] };
+const NOTES: Record<string, number[] | undefined> = { moto: [540], camion: [185, 233, 294], colectivo: [220, 277, 330], ambulancia: [370, 466], autobomba: [185, 233, 277] };
 const notes = (v: Vehicle) => NOTES[v.kind] ?? CARS[v.id % CARS.length];
 
 /** Rest after which a bell rings again while the key is held, s. */
@@ -28,6 +28,9 @@ export class Horns {
     limit.connect(master).connect(ctx.destination);
     this.out = limit;
   }
+
+  /** For the other sounds of the street, once it has started. */
+  get output(): { ctx: BaseAudioContext; out: AudioNode } | null { return this.ctx && this.out ? { ctx: this.ctx, out: this.out } : null; }
 
   private voice(v: Vehicle, mine: boolean): Voice {
     const ctx = this.ctx!, t = ctx.currentTime, gain = ctx.createGain(), bell = v.kind === 'bici';
