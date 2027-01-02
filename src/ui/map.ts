@@ -6,7 +6,7 @@ const STYLE: Record<string, string> = { primary: '#f3c04b', secondary: '#f0d488'
 const SCALE = 1; // px per metre in the pre-rendered plan
 
 /** Drawn over the map: a way to follow, its end, people waiting. */
-export interface Overlay { way: number[]; goal: { x: number; z: number } | null; dots: { x: number; z: number }[] }
+export interface Overlay { way: number[]; goal: { x: number; z: number } | null; dots: { x: number; z: number }[]; /** People with work to give, shown by their initial. */ jobs?: { x: number; z: number; letter: string }[] }
 
 /** Fires, and the engines on their way. */
 export interface Blazes { fires: readonly { x: number; z: number }[]; engines: readonly { x: number; z: number }[] }
@@ -115,6 +115,21 @@ export class CityMap {
       c.fill();
       c.stroke();
     }
+    for (const j of o.jobs ?? []) {
+      const [x, y] = at(j.x, j.z);
+      c.beginPath();
+      c.arc(x, y, 10 * px, 0, 7);
+      c.fillStyle = '#e2492f';
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2.5 * px;
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#ffffff';
+      c.font = `800 ${13 * px}px system-ui, sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(j.letter, x, y + px);
+    }
   }
 
   private blazes(c: CanvasRenderingContext2D, b: Blazes, at: (x: number, z: number) => [number, number], px: number): void {
@@ -164,7 +179,7 @@ export class CityMap {
       const at = (px: number, pz: number): [number, number] => [n / 2 + (px - x) * q - (pz - z) * s, n / 2 + (px - x) * s + (pz - z) * q];
       // What is off the map shows at its rim.
       const rim = (p: { x: number; z: number }) => { const l = Math.max(1, (Math.hypot(p.x - x, p.z - z) * k) / (n / 2 - 14)); return { x: x + (p.x - x) / l, z: z + (p.z - z) / l }; };
-      if (over) this.marks(c, { way: over.way, goal: over.goal && rim(over.goal), dots: over.dots.map(rim) }, at, n / 300);
+      if (over) this.marks(c, { way: over.way, goal: over.goal && rim(over.goal), dots: over.dots.map(rim), jobs: over.jobs?.map((j) => ({ ...rim(j), letter: j.letter })) }, at, n / 300);
       if (blazes) this.blazes(c, { fires: blazes.fires.map(rim), engines: blazes.engines.map(rim) }, at, n / 300);
     }
     this.arrow(c, n / 2, n / 2, heading - yaw - Math.PI / 2, n * 0.05);

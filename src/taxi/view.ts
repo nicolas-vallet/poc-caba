@@ -3,7 +3,7 @@ import { pesos } from './fare';
 import type { TaxiJob } from './job';
 import type { Overlay } from '../ui/map';
 
-const SAVE = 'gta-caba:taxi', YELLOW = 0xf6b40e;
+const YELLOW = 0xf6b40e;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** What the driver sees of the job: meter, arrows over the clients, ring at the destination. */
@@ -20,20 +20,6 @@ export class TaxiView {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(3.1, 3.6, 48).rotateX(-Math.PI / 2), paint(0.85));
     this.shaft = new THREE.Mesh(new THREE.CylinderGeometry(3.35, 3.35, 9, 48, 1, true).translate(0, 4.5, 0), paint(0.16));
     this.group.add(...this.arrows, this.ring, this.shaft);
-    this.load();
-    job.onPaid = () => this.save();
-  }
-
-  // The takings stay in this browser; without storage they last as long as the page.
-  private load(): void {
-    try {
-      const d = JSON.parse(localStorage.getItem(SAVE) ?? '{}');
-      if (Number.isFinite(d.cash) && Number.isFinite(d.rides)) { this.job.cash = d.cash; this.job.rides = d.rides; }
-    } catch { /* no storage */ }
-  }
-
-  private save(): void {
-    try { localStorage.setItem(SAVE, JSON.stringify({ cash: this.job.cash, rides: this.job.rides })); } catch { /* no storage */ }
   }
 
   /** Every frame: the marks in the street. */

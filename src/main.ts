@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Benchmark, pursuerCost } from './bench';
 import { ChaseCamera } from './camera';
 import { Brigade } from './fire/brigade';
 import { Fires } from './fire/fires';
@@ -7,14 +8,20 @@ import { reach } from './fire/fuels';
 import { Soot } from './fire/soot';
 import { FireSound } from './fire/sound';
 import { Input } from './input';
+import entrega from './missions/files/la-entrega.json';
+import { type Me, Missions } from './missions/missions';
+import type { Mission } from './missions/script';
+import { MissionView } from './missions/view';
 import { People } from './player/people';
 import { Figure, Player, RADIUS } from './player/player';
 import { Seat } from './player/seat';
+import { Progress } from './save';
 import { isNight } from './taxi/fare';
 import { TaxiJob } from './taxi/job';
 import { TaxiView } from './taxi/view';
 import { CityMap } from './ui/map';
-import { Fleet, type Vehicle } from './vehicles/fleet';
+import { Menu } from './ui/menu';
+import { Fleet, Vehicle } from './vehicles/fleet';
 import { type BusStop, BusNetwork } from './vehicles/buses';
 import { BUS, destination } from './vehicles/models';
 import { touchCircle } from './vehicles/physics';
@@ -57,7 +64,7 @@ async function start(): Promise<void> {
   traffic.onHonk = (v, long) => { if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 140) horns.blow(v, long ? 0.8 : 0.28); };
   const { weather } = sky, falling = new Precipitation((x, z) => city.height(x, z));
   fleet.air = (speed) => ({ grip: weather.grip(speed), windX: weather.windX, windZ: weather.windZ });
-  fleet.keepClear = (x, z) => network.stops.some((s) => Math.abs(s.x - x) < 15 && Math.abs(s.z - z) < 15 && Math.hypot(s.x - x, s.z - z) < 15);
+  fleet.keepClear = (x, z) => missions.reserved(x, z) || network.stops.some((s) => Math.abs(s.x - x) < 15 && Math.abs(s.z - z) < 15 && Math.hypot(s.x - x, s.z - z) < 15);
   const people = new People(graph);
   people.height = (x, z) => city.height(x, z);
   const { props } = city;
@@ -102,7 +109,37 @@ async function start(): Promise<void> {
     falling.density = q.effects ? 1 : 0.5;
     flames.density = q.effects ? 1 : 0.6;
   };
-  const job = new TaxiJob(graph, city.net, people, () => fleet.all, (x, z) => city.inside(x, z));
+  const saved = new Progress();
+  const missions: Missions = new Missions([entrega as Mission], graph, saved, {
+    spawn: (kind, paint, at) => fleet.add(new Vehicle(kind, paint, at.x, at.z, at.angle)),
+    free: (at, length) => [-0.5, 0, 0.5].every((k) => {
+      const x = at.x + Math.cos(at.angle) * length * k, z = at.z + Math.sin(at.angle) * length * k;
+      return !city.collision.push(x, z, 1) && Math.hypot(player.x - x, player.z - z) > 1.8 && [...fleet.all].every((v) => v.distance(x, z) > 1.5);
+    }),
+    release: (v, gone) => {
+      if (!gone || fires.burning(v)) return fleet.settle(v);
+      if (v === riding) leave();
+      fleet.remove(v);
+    },
+    has: (v) => fleet.all.has(v),
+    post: (at, woman, tint) => people.post(at.x, at.z, at.angle, woman, tint),
+    around: (w) => people.has(w),
+    dismiss: (w) => people.dismiss(w),
+    put: (at) => {
+      if (riding) leave();
+      // Next to whoever stands there.
+      player.x = at.x - Math.sin(at.angle) * 1.6;
+      player.z = at.z + Math.cos(at.angle) * 1.6;
+      player.speed = 0;
+      player.heading = chase.yaw = at.angle;
+    },
+    say: (t, ms) => say(t, performance.now(), ms),
+  });
+  missions.onDone = (m, pay) => say(MissionView.paid(m.title, pay, saved.cash), performance.now(), 9000);
+  const errand = new MissionView(missions);
+  const menu = new Menu(saved, missions);
+  const job = new TaxiJob(graph, city.net, people, () => fleet.all, (x, z) => city.inside(x, z), Math.random, saved);
+  job.onPaid = () => saved.save();
   const taxi = new TaxiView(job);
   const player = new Player();
   const rider = new Figure();
@@ -110,7 +147,7 @@ async function start(): Promise<void> {
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 70, 0.5, 0.7, 1.3);
-  scene.add(city.group, fleet.group, traffic.group, people.group, cyclists.group, effects.group, falling.group, flames.group, brigade.group, taxi.group, props.group, player.figure.group, beam, beam.target);
+  scene.add(city.group, fleet.group, traffic.group, people.group, cyclists.group, effects.group, falling.group, flames.group, brigade.group, taxi.group, errand.group, props.group, player.figure.group, beam, beam.target);
   picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
@@ -132,7 +169,7 @@ async function start(): Promise<void> {
   const enter = (v: Vehicle) => {
     riding = v;
     const rig = fleet.enter(v);
-    job.drive(v.kind === 'taxi' ? v : null);
+    job.drive(v.kind === 'taxi' && !missions.busy ? v : null);
     player.figure.group.visible = false;
     if (v.spec.leans) rig.seat(rider.group);
     if (v.kind === 'ambulancia' || v.kind === 'autobomba') say('B : allumer ou éteindre le gyrophare', performance.now(), 5000);
@@ -216,14 +253,16 @@ async function start(): Promise<void> {
     return true;
   };
   const blazes = () => ({ fires: brigade.alarms, engines: brigade.engines.map((e) => e.v) });
+  /** What the maps show on top: the mission, or the taxi and those who have work to give. */
+  const marks = () => (missions.busy ? errand.overlay() : { ...(taxi.overlay() ?? { way: [], goal: null, dots: [] }), jobs: errand.overlay().jobs });
   const togglePlan = (open: boolean) => {
     planOpen = open;
     $('plan').hidden = !open;
     if (open) {
       document.exitPointerLock?.();
       const at = riding ?? player;
-      $('order').textContent = seat?.vehicle.kind === 'taxi' ? 'Où allons-nous ? Cliquez sur votre destination.' : seat ? 'Vous êtes dans le colectivo.' : job.busy ? `Course en cours : ${job.trip!.name}.` : 'Cliquez sur un endroit pour vous y rendre.';
-      map.drawFull(at.x, at.z, at.heading, network.stops, taxi.overlay(), blazes());
+      $('order').textContent = seat?.vehicle.kind === 'taxi' ? 'Où allons-nous ? Cliquez sur votre destination.' : seat ? 'Vous êtes dans le colectivo.' : job.busy ? `Course en cours : ${job.trip!.name}.` : missions.busy ? `Mission en cours : ${missions.active!.title}.` : 'Cliquez sur un endroit pour vous y rendre.';
+      map.drawFull(at.x, at.z, at.heading, network.stops, marks(), blazes());
     }
   };
   $('full').addEventListener('click', (e) => {
@@ -233,8 +272,54 @@ async function start(): Promise<void> {
       if (!traffic.hire(seat.vehicle, p.x, p.z)) return;
       say(`En route vers ${city.net.address(p.x, p.z)}`, performance.now(), 5000);
       togglePlan(false);
-    } else if (job.busy || travel(p.x, p.z)) togglePlan(false); // no shortcut with a passenger
+    } else if (job.busy || missions.busy || travel(p.x, p.z)) togglePlan(false); // no shortcut at work
   });
+  const self = (): Me => ({ x: (riding ?? player).x, z: (riding ?? player).z, vehicle: riding, driving: !!riding && !seat, up: player.health > 0 });
+  const decide = (yes: boolean) => { if (player.health > 0) missions.answer(yes); };
+  for (const [id, yes] of [['yes', true], ['no', false], ['again', true], ['stop', false]] as const) $(id).addEventListener('click', (e) => { decide(yes); (e.currentTarget as HTMLElement).blur(); });
+  const toggleMenu = (open: boolean) => {
+    if (open) document.exitPointerLock?.();
+    else (document.activeElement as HTMLElement | null)?.blur();
+    planOpen = open;
+    menu.show(open);
+  };
+  menu.onClose = () => toggleMenu(false);
+  menu.locked = () => missions.busy || job.busy;
+
+  // Measure of the frame rate: same place, hour and weather each time.
+  let bench: Benchmark | null = null, restore = () => {};
+  const endBench = (failure?: string) => {
+    const b = bench!;
+    bench = null;
+    if (!failure) b.pursuer = pursuerCost(player.x, player.z, (x, z, r) => city.collision.push(x, z, r), fleet.close);
+    restore();
+    const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    menu.measured(failure ? null : b.report({
+      machine: String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), browser: navigator.userAgent, date: new Date().toLocaleDateString('fr-FR'),
+      screen: `${innerWidth} × ${innerHeight}`, pixels: `${String(devicePixelRatio).replace('.', ',')} pixel(s) par point`,
+    }), failure ?? 'Copiez ce résultat et envoyez-le à Claude.');
+    toggleMenu(true);
+  };
+  menu.onBench = () => {
+    if (missions.busy || job.busy || seat || offer || player.health <= 0) return menu.measured(null, 'Terminez d\'abord ce que vous faites, et descendez du véhicule.');
+    if (riding) leave();
+    const was = { x: player.x, z: player.z, yaw: chase.yaw, hour: sky.hour, kind: weather.kind, quality: picture.quality, auto: picture.auto };
+    restore = () => {
+      Object.assign(player, { x: was.x, z: was.z, speed: 0, health: 1, down: 0 });
+      chase.yaw = was.yaw;
+      sky.hour = was.hour;
+      weather.settle(was.kind);
+      picture.set(was.quality);
+      picture.auto = was.auto;
+    };
+    toggleMenu(false);
+    picture.auto = false;
+    weather.settle('beau');
+    travel(85, -662);
+    bench = new Benchmark([...QUALITIES], (q) => picture.set(q));
+  };
+  document.addEventListener('visibilitychange', () => { if (bench && document.hidden) endBench('Test interrompu : la fenêtre n\'était plus visible.'); });
+
   $('play').addEventListener('click', () => {
     playing = true;
     horns.start();
@@ -278,6 +363,7 @@ async function start(): Promise<void> {
     fires.jolt(v, dv, x, z);
     if (v === riding && !seat) player.health = Math.max(0.02, player.health - Math.max(0, dv - 6) * 0.03);
     if (v === riding && !seat) job.shock(dv);
+    missions.shock(v, dv);
     if (v === riding) shake = Math.max(shake, Math.min(0.35, dv * 0.03));
   };
   fires.onLight = (f) => {
@@ -394,13 +480,18 @@ async function start(): Promise<void> {
     props.update(at.x, at.z, fleet.all);
     props.wind = [weather.windX * 0.3, weather.windZ * 0.3];
 
-    if (playing && input.hit('KeyM')) togglePlan(!planOpen);
+    if (playing && !bench && !menu.open && input.hit('KeyM')) togglePlan(!planOpen);
+    if (playing && !bench && (menu.open || !planOpen) && input.hit('KeyP')) toggleMenu(!menu.open);
     if (offer) {
       if (input.hit('Digit1') || input.hit('Numpad1')) answer(true);
       else if (input.hit('Digit2') || input.hit('Numpad2')) answer(false);
       else if (input.hit('Escape') || offer.distance(player.x, player.z) > 4) { traffic.free(offer); propose(null); }
     }
-    if (playing && !planOpen) {
+    if (bench) { chase.look(0, 0, 0); chase.yaw += dt * 0.3; sky.hour = 18; say(`Test de fluidité : ${Math.round(bench.share * 100)} %`, now); }
+    if (playing && !planOpen && !bench) {
+      if (input.hit('KeyE') && !offer) missions.next(self());
+      if (missions.asks || missions.phase === 'failed') { if (input.hit('Digit1') || input.hit('Numpad1')) decide(true); else if (input.hit('Digit2') || input.hit('Numpad2')) decide(false); }
+      if (missions.busy && (input.hit('KeyT') || input.hit('KeyC'))) say('Pas pendant une mission', now);
       if (input.hit('KeyT')) sky.hour += 2;
       if (input.hit('KeyL') && job.taxi) job.toggle();
       if (input.hit('KeyC')) {
@@ -413,7 +504,7 @@ async function start(): Promise<void> {
         say(`Qualité d'image : ${picture.quality}`, now);
       }
       if ((riding?.kind === 'ambulancia' || riding?.kind === 'autobomba') && !seat && input.hit('KeyB')) riding.siren = !riding.siren;
-      if (input.hit('KeyF') && player.down <= 0) {
+      if (!missions.talking && input.hit('KeyF') && player.down <= 0) {
         if (!riding) {
           const bus2 = openBus(), v = bus2 ?? fleet.nearest(player.x, player.z, 2.4);
           if (bus2) board(bus2);
@@ -431,9 +522,10 @@ async function start(): Promise<void> {
       }
       const look = input.look();
       if (seat) seat.look(look.dx, look.dy); else chase.look(look.dx, look.dy, look.wheel);
-      const fwd = input.axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
-      const side = input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
-      const jump = input.hit('Space');
+      const still = missions.talking; // one listens standing
+      const fwd = still ? 0 : input.axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
+      const side = still ? 0 : input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
+      const jump = input.hit('Space') && !still;
       const c = Math.cos(chase.yaw), s = Math.sin(chase.yaw), n = Math.hypot(fwd, side) || 1;
       acc = Math.min(acc + dt, 0.1);
       for (let k = 0; acc >= STEP; acc -= STEP, k++) {
@@ -478,7 +570,7 @@ async function start(): Promise<void> {
       fires.rain = weather.rain;
       fires.update(dt);
       fires.forget(at.x, at.z, 420);
-      mischief(dt, at.x, at.z);
+      if (!missions.busy && !bench) mischief(dt, at.x, at.z);
       alert(now);
       evacuate();
       const around = [...people.obstacles(), ...props.obstacles(), ...fires.obstacles(), ...brigade.people(), ...(riding ? [] : [me])];
@@ -489,6 +581,7 @@ async function start(): Promise<void> {
       ambulances.update(dt, at.x, at.z);
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
       job.update(dt, sky.hour);
+      if (playing && !bench) missions.update(dt, self());
     }
 
     if (seat) {
@@ -520,8 +613,9 @@ async function start(): Promise<void> {
     }
 
     taxi.update(dt);
+    errand.update(dt, at.x, at.z);
     sky.update(planOpen ? 0 : dt, riding ? new THREE.Vector3(riding.x, 0, riding.z) : player.figure.group.position);
-    if (playing && !planOpen) map.drawMini(at.x, at.z, at.heading, chase.yaw, riding ? 0.75 : 1.2, taxi.overlay(), blazes());
+    if (playing && !planOpen) map.drawMini(at.x, at.z, at.heading, chase.yaw, riding ? 0.75 : 1.2, marks(), blazes());
     if (now > hudAt) {
       hudAt = now + 120;
       $('street').textContent = city.net.address(at.x, at.z);
@@ -532,6 +626,7 @@ async function start(): Promise<void> {
       $('wind').textContent = `Vent ${weather.origin} ${Math.round(weather.wind * 3.6)} km/h`;
       $('ride').hidden = !riding;
       taxi.hud(isNight(sky.hour));
+      errand.hud(at.x, at.z);
       if (riding) {
         $('dial').hidden = !!seat;
         $('speed').textContent = String(Math.round(Math.abs(riding.speed) * 3.6));
@@ -545,7 +640,7 @@ async function start(): Promise<void> {
       const close = riding ? null : fleet.nearest(player.x, player.z, 2.4), bus2 = riding ? null : openBus();
       const coming = waiting && !riding && traffic.cars.filter((v) => v.driver?.bus?.route.calls.some((c, i) => c.stop === waiting && i >= v.driver!.bus!.call))
         .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
-      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? '' : offer ? '' : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
+      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? '' : offer || missions.talking ? '' : missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
         : waiting ? `Arrêt ${waiting.name}, lignes ${waiting.lines.join(', ')}${coming ? `. Le ${coming.line} est à ${Math.round(Math.hypot(coming.x - at.x, coming.z - at.z))} m` : ''}` : '';
       const play = $<HTMLButtonElement>('play');
       if (play.disabled && city.ready(at.x, at.z, 120)) {
@@ -565,14 +660,18 @@ async function start(): Promise<void> {
     picture.render(dt);
   };
 
-  let last = performance.now();
+  let last = performance.now(), spent = 0;
   renderer.setAnimationLoop((now) => {
-    frame(Math.min(0.1, Math.max(0, (now - last) / 1000)), now);
+    const gap = Math.max(0, now - last), began = performance.now();
+    if (bench && city.ready(player.x, player.z, 200) && !city.busy) bench.tick(gap, spent);
+    if (bench?.done) endBench();
+    frame(Math.min(0.1, gap / 1000), now);
+    spent = performance.now() - began;
     last = now;
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, camera, player, board, get seat() { return seat; }, job, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, camera, player, board, get seat() { return seat; }, job, missions, saved, menu, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

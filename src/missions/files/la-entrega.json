@@ -1,0 +1,45 @@
+{
+  "id": "la-entrega",
+  "title": "La entrega",
+  "summary": "Livrer le camion de Beto derrière l'Abasto, sans abîmer la marchandise.",
+  "contact": "beto",
+  "pay": 180000,
+  "cargo": "camion",
+  "places": {
+    "camion": { "street": "Yapeyú", "corner": "Avenida Rivadavia", "metres": 48, "towards": "Don Bosco" },
+    "beto": { "street": "Yapeyú", "corner": "Avenida Rivadavia", "metres": 36, "towards": "Don Bosco", "on": "pavement" },
+    "deposito": { "street": "Guardia Vieja", "corner": "Agüero", "metres": 62, "towards": "Gallo" },
+    "mirta": { "street": "Guardia Vieja", "corner": "Agüero", "metres": 72, "towards": "Gallo", "on": "pavement" }
+  },
+  "cast": {
+    "beto": { "name": "Beto", "at": "beto", "look": ["#3b2a22", "#1f2430", "#c8906c", "#8b8985"] },
+    "mirta": { "name": "Mirta", "at": "mirta", "woman": true, "look": ["#7a1620", "#15161a", "#d9a98a", "#0c0a09"] }
+  },
+  "vehicles": { "camion": { "kind": "camion", "paint": 1, "at": "camion" } },
+  "offer": [
+    { "who": "beto", "es": "Mirá quién volvió al barrio. Lautaro Sosa. Te hacía en Rosario, o preso.", "fr": "Regarde qui est revenu dans le quartier. Lautaro Sosa. Je te croyais à Rosario, ou en prison." },
+    { "who": "yo", "es": "Ando con el taxi, Beto. Tranquilo.", "fr": "Je fais le taxi, Beto. Je me tiens tranquille." },
+    { "who": "beto", "es": "Tranquilo no se pagan las deudas de tu hermano. Tengo un camión para llevar atrás del Abasto. Lo recibe Mirta.", "fr": "Se tenir tranquille, ça ne paie pas les dettes de ton frère. J'ai un camion à amener derrière l'Abasto. Mirta le réceptionne." },
+    { "who": "beto", "es": "No preguntes qué lleva. Es frágil, con eso te alcanza. ¿Agarrás?", "fr": "Ne demande pas ce qu'il transporte. C'est fragile, ça te suffit. Tu prends ?" }
+  ],
+  "refused": { "who": "beto", "es": "Como quieras. El taxi no te va a alcanzar. Ya sabés dónde estoy.", "fr": "Comme tu veux. Le taxi ne te suffira pas. Tu sais où me trouver." },
+  "steps": [
+    { "type": "board", "vehicle": "camion", "text": "Montez dans le camion de Beto", "save": true },
+    {
+      "type": "drive", "vehicle": "camion", "to": "deposito", "radius": 6, "limit": 360,
+      "text": "Livrez le camion à Mirta, derrière l'Abasto",
+      "calls": [
+        { "left": 2600, "line": { "who": "beto", "es": "Despacito con los pozos, Lautaro. Lo que se rompe lo pagás vos.", "fr": "Doucement sur les nids-de-poule, Lautaro. Ce qui casse, c'est toi qui le paies." } },
+        { "left": 1500, "line": { "who": "beto", "es": "Ojo por Billinghurst, que está la comisaría. Manejá como un santo.", "fr": "Attention vers Billinghurst, il y a le commissariat. Conduis comme un saint." } }
+      ]
+    },
+    {
+      "type": "talk", "with": "mirta", "text": "Descendez et parlez à Mirta",
+      "lines": [
+        { "who": "mirta", "es": "¿Vos sos el hermano de Damián Sosa? Tenés la misma cara de problema.", "fr": "C'est toi, le frère de Damián Sosa ? Tu as la même tête à ennuis." },
+        { "who": "yo", "es": "Yo solamente manejo.", "fr": "Moi, je conduis, c'est tout." },
+        { "who": "mirta", "es": "Todos empiezan así. Tomá, contalo. Y de acá no viste nada.", "fr": "Ils commencent tous comme ça. Tiens, compte. Et ici, tu n'as rien vu." }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 import type { People, Walker } from '../player/people';
 import type { RoadNetwork } from '../map/roads';
 import type { Vehicle } from '../vehicles/fleet';
-import { along, type Edge, progress, type StreetGraph } from '../vehicles/graph';
+import { along, type Edge, type StreetGraph } from '../vehicles/graph';
+import { Guide } from '../vehicles/guide';
 import { Meter, pesos } from './fare';
 
 /** Well-known places of the map that passengers ask for; positions come from the map data. */
@@ -30,15 +31,15 @@ export class TaxiJob {
   /** 1 content … 0 wants to get out. */
   mood = 1;
   /** Way to follow, as a line, and what is left of it in metres. */
-  way: number[] = [];
-  left = 0;
-  cash = 0;
-  rides = 0;
+  get way(): number[] { return this.road.way; }
+  get left(): number { return this.road.left; }
+  get cash(): number { return this.purse.cash; }
+  get rides(): number { return this.purse.rides; }
   onSay: (text: string, ms: number) => void = () => {};
   /** A passenger sits down in the taxi, or gets out (null). */
   onSeat: (w: Walker | null, side: -1 | 1) => void = () => {};
   onPaid: () => void = () => {};
-  private plan: Edge[] = [];
+  private road: Guide;
   private timer = 0;
   private look = 0;
   private still = 0;
@@ -46,7 +47,9 @@ export class TaxiJob {
   private corners: { name: string; x: number; z: number }[] = [];
 
   constructor(private graph: StreetGraph, private net: RoadNetwork, private people: People, private vehicles: () => Iterable<Vehicle>,
-    private inside: (x: number, z: number) => boolean = () => true, private random: () => number = Math.random) {
+    private inside: (x: number, z: number) => boolean = () => true, private random: () => number = Math.random,
+    private purse: { cash: number; rides: number } = { cash: 0, rides: 0 }) {
+    this.road = new Guide(graph, NEAR);
     for (const n of graph.nodes) {
       const names = [...new Set(n.out.map((e) => e.road.name).filter(Boolean))];
       if (names.length >= 2) this.corners.push({ name: `${names[0]} y ${names[1]}`, x: n.x, z: n.z });
@@ -78,9 +81,8 @@ export class TaxiJob {
   private reset(): void {
     this.stage = 'free';
     this.client = this.trip = this.meter = null;
-    this.way = [];
-    this.plan = [];
-    this.left = this.still = this.timer = 0;
+    this.road.clear();
+    this.still = this.timer = 0;
   }
 
   /** A shock felt in the taxi, m/s. */
@@ -180,36 +182,11 @@ export class TaxiJob {
       const s = Math.min(there.edge.length - 14, Math.max(14, there.s)), at = along(there.edge.pts, s, 0);
       if (!this.inside(at.x, at.z)) continue;
       const trip: Trip = { name: p.name, x: at.x, z: at.z, edge: there.edge, s, planned: 0 };
-      if (!this.guide(v, trip) || this.left < 500 || this.left > 4500) continue;
+      if (!this.road.lead(v, trip) || this.left < 500 || this.left > 4500) continue;
       trip.planned = this.left;
       return trip;
     }
     return null;
-  }
-
-  /** Works out the way from the taxi to the destination, if it is not on it already. */
-  private guide(v: Vehicle, t: Trip): boolean {
-    const here = this.graph.closest(v.x, v.z, v.heading);
-    if (!here) return false;
-    const k = this.plan.indexOf(here.edge);
-    if (k >= 0 && this.plan[this.plan.length - 1] === t.edge && (k < this.plan.length - 1 || here.s < t.s + NEAR)) this.plan = this.plan.slice(k);
-    else {
-      const plan = this.graph.route(here, t);
-      if (!plan) return false;
-      this.plan = plan;
-    }
-    this.way = [v.x, v.z];
-    this.left = 0;
-    this.plan.forEach((e, i) => {
-      const from = i ? 0 : here.s, to = i === this.plan.length - 1 ? t.s : e.length;
-      this.left += Math.max(0, to - from);
-      const a = along(e.pts, from, 0);
-      if (i) this.way.push(a.x, a.z);
-      for (let q = 2; q < e.pts.length - 2; q += 2) { const s = progress(e.pts, e.pts[q], e.pts[q + 1]); if (s > from && s < to) this.way.push(e.pts[q], e.pts[q + 1]); }
-      if (i === this.plan.length - 1) this.way.push(t.x, t.z);
-      else this.way.push(e.pts[e.pts.length - 2], e.pts[e.pts.length - 1]);
-    });
-    return true;
   }
 
   private carry(v: Vehicle, speed: number, dt: number, hour: number): void {
@@ -223,19 +200,19 @@ export class TaxiJob {
       return;
     }
     m.step(speed * dt, dt, hour);
-    if (this.look <= 0) { this.look = 0.3; this.guide(v, t); }
+    if (this.look <= 0) { this.look = 0.3; this.road.lead(v, t); }
     // Going round in circles to make the meter run does not go unnoticed.
     if (m.driven > t.planned * 1.6 + 400) this.mood -= dt * 0.015;
     if (this.mood <= 0) {
       this.mood = 0;
       this.stage = 'refused';
-      this.way = [];
+      this.road.clear();
       this.onSay('« ¡Pare acá! » Le client veut descendre : arrêtez-vous', 6000);
       return;
     }
     if (this.still < 0.5 || Math.hypot(v.x - t.x, v.z - t.z) > Math.max(NEAR, t.edge.road.width / 2 + 6)) return;
-    this.cash += m.total;
-    this.rides++;
+    this.purse.cash += m.total;
+    this.purse.rides++;
     this.alight();
     this.onSay(`${t.name} : ${pesos(m.total)} (${m.fichas} fichas, ${(m.driven / 1000).toFixed(1).replace('.', ',')} km). ¡Gracias!`, 7000);
     this.reset();

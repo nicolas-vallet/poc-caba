@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>GTA CABA : Almagro</title>
-<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in third person or drive a car, taxi, bicycle, motorbike, truck, bus or ambulance, past the real hospitals, squares and street furniture, with a minimap, a full map, a day and night cycle and changing weather (rain, storms, wind). Work as a taxi driver: pick up clients who hail, follow the route, get paid by the real Buenos Aires meter fares. Sound the horn to hurry the traffic. Knock over street furniture that tips, breaks and spills. Crashed vehicles catch fire, fires spread, and fire engines from the real stations put them out. GTA-like, city explorer.">
+<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in third person or drive a car, taxi, bicycle, motorbike, truck, bus or ambulance, past the real hospitals, squares and street furniture, with a minimap, a full map, a day and night cycle and changing weather (rain, storms, wind). Work as a taxi driver: pick up clients who hail, follow the route, get paid by the real Buenos Aires meter fares. Play missions for the shady people of the neighbourhood, starting with a fragile delivery by truck. Sound the horn to hurry the traffic. Knock over street furniture that tips, breaks and spills. Crashed vehicles catch fire, fires spread, and fire engines from the real stations put them out. GTA-like, city explorer.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
@@ -23,6 +23,12 @@
     <meter id="mood" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Humeur du client"></meter>
     <span id="cash"></span>
   </div>
+  <div id="mission" hidden>
+    <strong id="title"></strong>
+    <span id="order-now"></span>
+    <span id="left"></span>
+    <label id="load">Marchandise <meter id="cargo" min="0" max="1" low="0.3" high="0.6" optimum="1"></meter></label>
+  </div>
   <meter id="health" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Santé"></meter>
   <div id="hint" role="status"></div>
 </div>
@@ -33,9 +39,51 @@
   <button id="hail"><kbd>2</kbd> Être conduit</button>
 </div>
 
+<div id="speech" aria-live="polite" hidden>
+  <strong id="speaker"></strong>
+  <p id="es" lang="es-AR"></p>
+  <p id="fr"></p>
+  <button id="yes" hidden><kbd>1</kbd> Accepter</button>
+  <button id="no" hidden><kbd>2</kbd> Refuser</button>
+  <span id="more"><kbd>E</kbd> continuer</span>
+</div>
+
+<div id="failed" role="dialog" aria-label="Mission échouée" hidden>
+  <strong>Mission échouée</strong>
+  <p id="why"></p>
+  <button id="again"><kbd>1</kbd> Réessayer</button>
+  <button id="stop"><kbd>2</kbd> Abandonner</button>
+</div>
+
+<div id="menu" role="dialog" aria-label="Partie" hidden>
+  <div>
+    <h2>Partie</h2>
+    <p id="purse"></p>
+    <ul id="jobs"></ul>
+    <button id="give-up" hidden>Abandonner la mission</button>
+    <h3>Sauvegarde</h3>
+    <p>Copiez ce texte pour emporter la partie. Collez-en un autre à sa place, puis Importer, pour en reprendre une.</p>
+    <textarea id="save-text" rows="3" spellcheck="false" aria-label="Sauvegarde"></textarea>
+    <div class="row">
+      <button id="save-copy">Copier</button>
+      <button id="save-file">Télécharger</button>
+      <button id="save-load">Importer le texte</button>
+      <label class="button">Importer un fichier<input id="save-pick" type="file" accept=".json,application/json"></label>
+    </div>
+    <p id="save-note" role="status"></p>
+    <h3>Test de fluidité</h3>
+    <p>Mesure le jeu pendant environ 40 secondes, dans les trois qualités, au coin de Corrientes et Medrano. Gardez la fenêtre au premier plan.</p>
+    <button id="bench">Lancer le test</button>
+    <textarea id="bench-text" rows="11" readonly hidden aria-label="Résultat du test"></textarea>
+    <button id="bench-copy" hidden>Copier le résultat</button>
+    <p id="bench-note" role="status"></p>
+    <button id="menu-close"><kbd>P</kbd> Reprendre</button>
+  </div>
+</div>
+
 <div id="plan" hidden>
   <canvas id="full"></canvas>
-  <p><span id="order">Cliquez sur un endroit pour vous y rendre.</span> Les carrés bleus sont les arrêts de colectivo, les H les hôpitaux et cliniques (bord vert : une guardia), les traits verts les pistes cyclables, les flammes les incendies. <kbd>M</kbd> ferme le plan.</p>
+  <p><span id="order">Cliquez sur un endroit pour vous y rendre.</span> Les carrés bleus sont les arrêts de colectivo, les H les hôpitaux et cliniques (bord vert : une guardia), les ronds rouges à lettre les gens qui ont du travail, les traits verts les pistes cyclables, les flammes les incendies. <kbd>M</kbd> ferme le plan.</p>
 </div>
 
 <main id="start">
@@ -50,6 +98,8 @@
     <div><dt><kbd>F</kbd></dt><dd>monter, descendre (à un arrêt, prendre le colectivo)</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>au volant, klaxonner (sonnette à vélo)</dd></div>
     <div><dt><kbd>B</kbd></dt><dd>gyrophare et sirène, au volant d'une ambulance ou d'un camion de pompiers</dd></div>
+    <div><dt><kbd>E</kbd></dt><dd>parler, continuer un dialogue</dd></div>
+    <div><dt><kbd>P</kbd></dt><dd>partie : missions, sauvegarde, test de fluidité</dd></div>
     <div><dt><kbd>M</kbd></dt><dd>plan du quartier</dd></div>
     <div><dt><kbd>L</kbd></dt><dd>au volant d'un taxi, libre ou hors service</dd></div>
     <div><dt><kbd>T</kbd></dt><dd>avancer l'heure</dd></div>
