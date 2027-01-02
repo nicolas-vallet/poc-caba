@@ -94,10 +94,11 @@ export function park(t: Site, kind: VehicleKind, paint: number, p: Spot): Vehicl
 
 /** Somewhere to stand on the pavement near a point of a street. */
 export function pavement(t: Site, edge: Edge, s: number, side: 1 | -1, out = 1.3): Spot | null {
-  for (const d of [0, 2, -2, 4, -4, 7, -7, 11, -11, 16, -16]) {
+  // With room around if possible, for somebody who lies down.
+  for (const room of [0.85, 0]) for (const d of [0, 2, -2, 4, -4, 7, -7, 11, -11, 16, -16]) {
     if (s + d < 6 || s + d > edge.length - 6) continue;
     const p = along(edge.pts, s + d, side * (edge.road.width / 2 + out));
-    if (free(t, p)) return { ...p, edge, s: s + d };
+    if (free(t, p) && !(room && t.push(p.x, p.z, room))) return { ...p, edge, s: s + d };
   }
   return null;
 }

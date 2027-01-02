@@ -173,7 +173,7 @@ export function dashboard(k: Kit, c: Cab, t: Trim, kind: string, top: number): N
       k.add('plain', slab(0.011, 0.0045, 0.0034, 0.0005, 0.02, -0.097, 0), 0x3f8fe0, [0.4, 0], 0.15);
     });
   });
-  if (kind === 'auto' || kind === 'ambulancia' || kind === 'autobomba') {
+  if (kind === 'auto' || kind === 'ambulancia' || kind === 'autobomba' || kind === 'patrullero') {
     // A large screen stands on top of the middle
     k.at(face(dx - 0.02, dy + 0.033, mid, 0.09, big ? -0.35 : -0.2), () => {
       k.add('plain', slab(0.214, 0.139, 0.013, 0.011), 0x08090a, BLACK);

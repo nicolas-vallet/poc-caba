@@ -2,6 +2,7 @@ import { Duty } from '../src/duty/duty';
 import { DRIVES, gap, kerb, type Me, park, type Role } from '../src/duty/site';
 import { Brigade } from '../src/fire/brigade';
 import { Fires } from '../src/fire/fires';
+import { go } from '../src/player/errand';
 import { Progress } from '../src/save';
 import { along } from '../src/vehicles/graph';
 import { dice, town } from './town';
@@ -31,17 +32,15 @@ export async function shift(seed: number, role: Role) {
   const put = (x: number, z: number) => { if (me.vehicle) { van.x = x; van.z = z; van.vx = van.vz = van.speed = 0; } me.x = x; me.z = z; };
   const step = () => { if (me.vehicle) { me.x = van.x; me.z = van.z; me.heading = van.heading; } t.step(DT); fires.update(DT); brigade.update(DT, me.x, me.z); duty.update(DT, me); };
   const wait = (s: number, until: () => unknown = () => false) => { for (let n = 0; n < s / DT; n++) { if (until()) return true; step(); } return !!until(); };
+  const feet = { x: 0, z: 0, heading: 0, speed: 0, phase: 0, stuck: 0, dodge: 0 };
   /** On foot, towards something, at a given speed. */
   const walk = (to: { x: number; z: number }, pace: number, close = 0.4) => {
     const d = gap(me, to);
     me.speed = 0;
     if (d < close) return;
-    me.heading = Math.atan2(to.z - me.z, to.x - me.x);
-    me.speed = Math.min(pace, (d - close) / DT);
-    me.x += Math.cos(me.heading) * me.speed * DT;
-    me.z += Math.sin(me.heading) * me.speed * DT;
-    const p = city.collision.push(me.x, me.z, 0.3);
-    if (p) { me.x += p[0]; me.z += p[1]; }
+    Object.assign(feet, { x: me.x, z: me.z });
+    go(feet, [to.x, to.z], DT, pace, [(x, z, r) => city.collision.push(x, z, r), (x, z, r) => t.fleet.push(x, z, r)], random);
+    Object.assign(me, { x: feet.x, z: feet.z, heading: feet.heading, speed: feet.speed });
   };
   const look = (p: { x: number; y: number; z: number }) => { aim = p; };
   drive(true);

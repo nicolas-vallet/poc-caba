@@ -18,7 +18,7 @@ export type { Role, Me, Site } from './site';
 /** Where one starts work, and where the vehicle waits. */
 export interface Post { role: Role; name: string; x: number; z: number; spot: Spot }
 
-export const NAMES: Record<Role, string> = { bombero: 'bombero', medico: 'ambulancier', policia: 'policier' };
+export const NAMES: Record<Role, string> = { bombero: 'de bombero', medico: 'd\'ambulancier', policia: 'de policier' };
 const ROLES = Object.keys(DRIVES) as Role[];
 /** Seconds between two calls, and how far one is sent, m of road. */
 const PAUSE = [4, 9], SHORT = 260, LONG = 1100;
@@ -72,7 +72,7 @@ export class Duty {
 
   /** In the middle of a call. */
   get busy(): boolean { return !!this.job; }
-  get act(): string | null { return this.job ? this.job.act : this.near && this.near.role !== this.role ? `E : prendre son service de ${NAMES[this.near.role]} (${this.near.name})` : null; }
+  get act(): string | null { return this.job ? this.job.act : this.near && this.near.role !== this.role ? `E : prendre son service ${NAMES[this.near.role]} (${this.near.name})` : null; }
   /** Which service goes with this vehicle? */
   static of(v: Vehicle | null): Role | null { return ROLES.find((r) => DRIVES[r] === v?.kind) ?? null; }
   /** Nobody parks where the vehicle of a post waits. */
@@ -85,7 +85,7 @@ export class Duty {
     this.wait = 3;
     this.figures[role] ??= role === 'bombero' ? new Firefighter() : role === 'medico' ? new Medic() : new Officer();
     this.onDress(this.figures[role]!);
-    this.onSay(`Service de ${NAMES[role]} : montez dans ${{ bombero: 'un camion de pompiers', medico: 'une ambulance', policia: 'une voiture de patrouille' }[role]} et attendez un appel. J pour finir`, 6000);
+    this.onSay(`Service ${NAMES[role]} : montez dans ${{ bombero: 'un camion de pompiers', medico: 'une ambulance', policia: 'une voiture de patrouille' }[role]} et attendez un appel. J pour finir`, 6000);
   }
 
   /** The key that starts and ends the service. Whoever calls this asks first when a call is under way. */

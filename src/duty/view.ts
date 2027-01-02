@@ -74,7 +74,7 @@ export class DutyView {
     $('duty').hidden = !role;
     if (!role) return;
     $('duty').style.borderLeftColor = COLOUR[role];
-    put('duty-title', j ? j.title : `Service : ${NAMES[role]}`);
+    put('duty-title', j ? j.title : `Service ${NAMES[role]}`);
     put('duty-order', j ? j.order : 'En attente d\'un appel, au volant');
     const s = duty.limit ?? j?.time ?? null, t = s === null ? '' : `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
     const d = j?.goal ? distance(guide.left > 30 ? guide.left : Math.hypot(j.goal.x - x, j.goal.z - z)) : '';

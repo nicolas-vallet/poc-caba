@@ -12,7 +12,7 @@ export class Officer extends Figure {
     super(UNIFORM, [
       band(1.2, 0.177, 0.2, 0xc7d631), band(1.2, 0.179, 0.05, 0xd9dcdc), band(0.96, 0.172, 0.05, 0x0b0c0d),
       // Cap with its peak
-      finish(new THREE.SphereGeometry(0.124, 20, 10, 0, Math.PI * 2, 0, 1.45).scale(1.06, 0.85, 0.95).translate(0.008, 1.69, 0), 0x1b2433, [0.85, 0, 0]),
+      finish(new THREE.SphereGeometry(0.124, 20, 10, 0, Math.PI * 2, 0, 1.45).scale(1, 0.72, 0.92).translate(0.004, 1.69, 0), 0x1b2433, [0.85, 0, 0]),
       finish(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 20).scale(1, 1, 0.85).translate(0.1, 1.7, 0), 0x131925, [0.7, 0, 0]),
     ]);
   }

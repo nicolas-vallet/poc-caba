@@ -81,11 +81,11 @@ describe('the bank', () => {
 
 describe('a new coat', () => {
   const blue = 7, red = 3, work = (s: Services) => { for (let t = 0; t < WORK + 0.1; t += 0.05) s.update(0.05, 2, 0); };
-  it('is for every vehicle but taxis and buses', () => {
+  it('is for every vehicle but taxis, buses and patrol cars', () => {
     const s = new Services([shop], purse(1e6));
     for (const kind of Object.keys(SPECS) as VehicleKind[]) {
       const no = s.paint({ kind, paint: 0, coat: null, burnt: 0, speed: 0 } as Vehicle, shop, blue);
-      expect(no, kind).toBe(kind === 'taxi' || kind === 'colectivo' ? 'never' : null);
+      expect(no, kind).toBe(kind === 'taxi' || kind === 'colectivo' || kind === 'patrullero' ? 'never' : null);
     }
   });
   it('is paid once the work is done, and shows on the model without straightening it', () => {

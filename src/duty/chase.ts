@@ -193,6 +193,13 @@ export class ChaseJob implements Job {
     const target = this.stage === 'ride' ? null : w ?? v;
     if (target) this.goal = { x: target.x, z: target.z };
 
+    // Left behind, seen or not.
+    if (this.stage === 'spot' || this.stage === 'car' || this.stage === 'run') {
+      const d = gap(me, target!), far = this.stage === 'run' ? LOST.foot : LOST.car;
+      this.lost = d > far ? this.lost + dt : Math.max(0, this.lost - dt * 2);
+      if (this.lost > 0) this.time = GONE - this.lost;
+      if (this.lost > GONE) return { ok: false, pay: 0, text: 'Le suspect vous a échappé' };
+    }
     if (this.stage === 'spot') {
       if (v) {
         this.order = 'Approchez-vous de la voiture volée';
@@ -205,12 +212,6 @@ export class ChaseJob implements Job {
       if (!me.vehicle && gap(me, w!) < GRAB) this.act = 'E : arrêter le suspect';
       if (this.alarmed(me, w!, WARY.foot)) { this.stage = 'run'; this.say(me.vehicle ? 'Il s\'enfuit ! Descendez et rattrapez-le' : 'Il s\'enfuit ! Courez (Maj)', 4000); }
       return null;
-    }
-    if (this.stage === 'car' || this.stage === 'run') {
-      const d = gap(me, target!), far = this.stage === 'car' ? LOST.car : LOST.foot;
-      this.lost = d > far ? this.lost + dt : Math.max(0, this.lost - dt * 2);
-      if (this.lost > 0) this.time = GONE - this.lost;
-      if (this.lost > GONE) return { ok: false, pay: 0, text: 'Le suspect vous a échappé' };
     }
     if (this.stage === 'car') {
       const c = v!;

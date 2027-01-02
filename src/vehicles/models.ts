@@ -227,7 +227,7 @@ function car(style: Style, paint: number, spec: VehicleSpec, lit: boolean, taxi:
   p.push(tube([ra + 0.2, H, 0], [ra - 0.02, H + 0.24, 0], 0.004, BLACK));
   if (taxi) p.push(round(-0.1, H + 0.095, 0, 0.2, 0.15, 0.62, 0.03, 0xf3f3f3, LED), box(-0.1, H + 0.02, 0, 0.24, 0.02, 0.66, BLACK), ...taxiSign(0.002, H + 0.095, 0, 0.1, -1, 0x0b0b0c), ...taxiSign(-0.202, H + 0.095, 0, 0.1, 1, 0x0b0b0c));
   if (police) {
-    for (const z of [-1, 1]) p.push(strip(shell, z, 0.62, 0.76, () => [-f + 0.35, f - 0.5], 0.006, CELESTE, LACQUER), strip(shell, z, 0.55, 0.6, () => [-f + 0.35, f - 0.5], 0.006, BORDEAUX, LACQUER));
+    for (const z of [-1, 1]) p.push(strip(shell, z, 0.62, 0.76, () => [-f + 0.35, f - 0.5], 0.015, CELESTE, LACQUER), strip(shell, z, 0.55, 0.6, () => [-f + 0.35, f - 0.5], 0.015, BORDEAUX, LACQUER));
     p.push(box(0.05, H + 0.035, 0, 0.3, 0.03, 1.1, BLACK), round(0.05, H + 0.1, 0, 0.26, 0.11, 1.16, 0.04, 0x0a1e55, SHINY));
   }
   // Inside: seats, dashboard, steering wheel, and a driver when the car is on the move.

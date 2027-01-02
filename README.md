@@ -19,13 +19,15 @@ npm run build    # site statique dans dist/
 | Espace | sauter, frein à main |
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
-| E | parler à quelqu'un qui a du travail, continuer un dialogue ; prendre un objet, et le garder enfoncé pour s'en servir ; au volant devant un garage, faire réparer ; à pied devant une banque, ouvrir le guichet |
+| E | parler à quelqu'un qui a du travail, continuer un dialogue ; prendre un objet, et le garder enfoncé pour s'en servir ; au volant devant un garage, faire réparer ; à pied devant une banque, ouvrir le guichet ; en service, prendre la lance, soigner, arrêter un suspect |
+| Clic gauche, ou E enfoncé | lance en main : arroser |
 | N | au volant devant un garage : choisir une peinture (1 à 8) |
 | P | partie : journal des missions, sauvegarde, test de fluidité |
 | M | plan du quartier (un clic sur un endroit, puis 1 pour l'itinéraire GPS ou 2 pour s'y téléporter ; en taxi avec chauffeur, le clic change la destination) |
 | H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
 | L | au volant : allumer ou éteindre les phares (ils s'allument seuls la nuit et sous la pluie) |
-| B | au volant d'une ambulance ou d'un camion de pompiers : gyrophare et sirène |
+| B | au volant d'une ambulance, d'un camion de pompiers ou d'une voiture de patrouille : gyrophare et sirène |
+| J | au volant d'un de ces véhicules : prendre ou finir son service de pompier, d'ambulancier ou de policier (confirmation demandée pendant une intervention) |
 | R | au volant d'un taxi : libre ou hors service (confirmation demandée si un client est à bord) |
 | V | passer de la vue à la troisième personne à la première, à pied comme au volant, et retour |
 | T | avancer l'heure de 2 h |
@@ -72,7 +74,7 @@ Les garages (clé orange) et les banques (`$` vert) sont sur le plan, sur la min
 
 Dix hôpitaux et cliniques sont sur le plan et la mini-carte (un H ; bord vert pour ceux qui ont une guardia) : Hospital Italiano, Sanatorio Güemes, Sanatorio Franchin, Hospital Naval, Hospital de Odontología Dueñas, Policlínico UOM, Clínica de la Ciudad, Sanatorio Dupuytren, Clínica San Jerónimo, Hospital de Asma y Alergia. Ramos Mejía et Durand, juste au-delà de la zone jouable, attendent un agrandissement. Après un accident mortel, on se réveille devant la guardia la plus proche.
 
-Les ambulances attendent devant l'Italiano et le Güemes, partent sur un appel, s'y arrêtent, puis reviennent. Trois circulent autour d'une guardia, une seule ailleurs. Gyrophare allumé, elles vont plus vite, passent les feux rouges quand le carrefour est libre, et les autres leur cèdent le passage. Elles se conduisent. Pour un futur mode secours, `src/vehicles/ambulances.ts` offre `send` (envoyer à un endroit), `bring` (ramener à un hôpital) et `closest` (hôpital le plus proche).
+Les ambulances attendent devant l'Italiano et le Güemes, partent sur un appel, s'y arrêtent, puis reviennent. Trois circulent autour d'une guardia, une seule ailleurs. Gyrophare allumé, elles vont plus vite, passent les feux rouges quand le carrefour est libre, et les autres leur cèdent le passage. Elles se conduisent. `src/vehicles/ambulances.ts` offre `send` (envoyer à un endroit), `bring` (ramener à un hôpital) et `closest` (hôpital le plus proche).
 
 ## Feu et pompiers
 
@@ -91,7 +93,7 @@ Le feu va **12 fois plus vite** que dans la réalité (`PACE` dans `fuels.ts`), 
 
 Un piéton heurté à plus de 18 km/h reste à terre. La part de ceux qui meurent suit une étude américaine (Tefft, AAA Foundation, 2011) : environ 10 % à 37 km/h, 50 % à 68, 75 % à 80. Une demi-minute à deux minutes plus tard selon les rues, une ambulance de la guardia la plus proche s'arrête, deux secouristes soignent le blessé et l'emportent sur un brancard. Les blessés graves meurent si personne n'arrive à temps. Les gens qui donnent du travail se relèvent toujours. La tenue des secouristes est **inventée**.
 
-Un délit ne compte que si un passant le voit : mettre le feu, renverser quelqu'un, prendre un véhicule à ses occupants. Le conducteur et tous les passagers sont alors jetés dehors, par la porte la plus proche, et chacun téléphone s'il en a le temps : voler un véhicule occupé se sait donc même dans une rue vide, en taxi comme en colectivo. Un passant voit à 42 m le jour et 24 m la nuit, jamais à travers un mur, et pas dans son dos quand l'acte est silencieux. Il téléphone pendant 7 secondes, sous une icône rouge ; s'il tombe avant la fin, la police ne sait rien. L'alerte a trois niveaux : calme, signalé, recherché. Elle baisse d'un niveau en 40 secondes à plus de 140 m, en 16 secondes dans une voiture que personne n'a vue. Il n'y a **pas encore de police** : l'alerte ne joue que sur les missions. Distances et durées **inventées**. Entre 21 h et 7 h, il y a moins de monde dehors, estimation aussi.
+Un délit ne compte que si un passant le voit : mettre le feu, renverser quelqu'un, prendre un véhicule à ses occupants. Le conducteur et tous les passagers sont alors jetés dehors, par la porte la plus proche, et chacun téléphone s'il en a le temps : voler un véhicule occupé se sait donc même dans une rue vide, en taxi comme en colectivo. Un passant voit à 42 m le jour et 24 m la nuit, jamais à travers un mur, et pas dans son dos quand l'acte est silencieux. Il téléphone pendant 7 secondes, sous une icône rouge ; s'il tombe avant la fin, la police ne sait rien. L'alerte a trois niveaux : calme, signalé, recherché. Elle baisse d'un niveau en 40 secondes à plus de 140 m, en 16 secondes dans une voiture que personne n'a vue. **Aucun policier ne poursuit encore le joueur** : l'alerte ne joue que sur les missions. Distances et durées **inventées**. Entre 21 h et 7 h, il y a moins de monde dehors, estimation aussi.
 
 ## Chauffeur de taxi
 
@@ -107,6 +109,16 @@ Le taximètre applique le tarif officiel (décret 373/26 de la Ville), dans `src
 La prise en charge (bajada de bandera) vaut 10 fichas, puis une ficha s'ajoute tous les 200 m ou par minute d'attente. Le barème se choisit d'après la date réelle, le jour ou la nuit d'après l'heure du jeu. Montants relevés dans la presse ([NotiTaxi](https://notitaxi.com/tarifa-del-taxi-en-caba-2026/), [iProfesional](https://www.iprofesional.com/negocios/464236-ciudad-prepara-fuerte-suba-en-taxis-de-cuanto-sera-bajada-de-bandera-y-ficha)) ; le [décret](https://boletinoficial.buenosaires.gob.ar/normativaba/norma/885043) confirme les dates, ses annexes chiffrées n'ont pas été lues. **Suppositions** : l'attente se compte sous 12 km/h, et chaque ficha suit l'heure à laquelle elle tombe. Le supplément pour bagages n'existe pas dans le jeu.
 
 La qualité d'image commence à « haute » et baisse d'elle-même si la machine ne suit pas, tant qu'on n'a pas choisi avec G.
+
+## Pompier, ambulancier, policier
+
+On prend son service avec E devant l'un des postes marqués sur le plan, ou avec J au volant du véhicule. Un véhicule attend devant chaque poste. Une fois au volant, les appels arrivent l'un après l'autre, avec un délai pour s'y rendre et l'itinéraire sur les cartes. La paie tombe à la fin de chaque intervention, et rien n'est payé si elle échoue.
+
+- **Pompier** (écusson B) : un véhicule, un conteneur ou un commerce brûle pour de vrai, avec les règles de la partie Feu. S'arrêter à distance, prendre la lance à l'arrière du camion (58 m de tuyau), viser les flammes et arroser encore un peu après qu'elles ont disparu. Plus on sauve, plus on gagne. Les autres bomberos ne viennent que si cela dure.
+- **Ambulancier** (H à bord vert) : piéton renversé, accident de la route, malaise dans la rue ou dans un immeuble. Soigner avec E enfoncé, mener le brancard à l'arrière de l'ambulance, puis conduire le patient à la guardia la plus proche. Son état baisse avec le temps et à chaque choc. Un vrai blessé de la rue proche passe avant les appels, sauf si c'est le joueur qui l'a renversé. L'intérieur de l'immeuble n'est pas montré.
+- **Policier** (écusson P) : un suspect à pied s'enfuit dès qu'il voit la police, d'abord plus vite, puis essoufflé ; courir et l'arrêter avec E. Un suspect en voiture volée grille les feux ; le percuter ou le bloquer lui fait perdre son sang-froid, et il finit à pied. Le menotté suit jusqu'à la voiture, puis on le conduit à la comisaría. Le renverser réduit la prime.
+
+Pendant une intervention, ni téléportation ni mission. Le code est dans `src/duty/`.
 
 ## Missions
 
@@ -147,6 +159,10 @@ L'image est calculée à la résolution de la qualité choisie, puis agrandie à
 | Casernes des bomberos : nom, adresse, position | Jeu de données de la Ville (7 casernes autour d'Almagro). L'engin part de la plus proche ; son temps de trajet est **raccourci** |
 | Feu : puissance, durée, seuils d'inflammation | Ordres de grandeur d'essais publiés pour les voitures ; **estimés** pour les autres véhicules, les arbres, le mobilier et les commerces (`src/fire/fuels.ts`) |
 | Camion et équipement des bomberos, nombre de sapeurs, composition du mobilier qui brûle | **Inventés** ; gyrophares rouges, comme le veut la loi 24.449 (art. 32) |
+| Comisaría Vecinal 5-A : nom, adresse, position | Jeu de données de la Ville |
+| Postes de service | Rue la plus proche du vrai bâtiment. Aucune caserne n'est dans la zone jouable : celui des pompiers est au bord de la zone, au plus près du Destacamento Miserere (**approximatif**) |
+| Voiture de patrouille et tenue du policier | **Inventées** ; gyrophare bleu, comme le veut la loi 24.449 (art. 32). Couleurs approchées, disposition supposée |
+| Appels, victimes, suspects, délais et paies des trois métiers, débit de la lance du joueur (quatre fois une lance réelle) | **Inventés** |
 | Ambulances | Gabarit d'une Mercedes-Benz Sprinter, modèle que la Ville emploie ; gyrophares verts, comme le veut la loi 24.449 (art. 32). Livrées et trajets **inventés** |
 | Calesita de la Plaza Almagro | Overture Places pour l'emplacement ; manège et chevaux d'un modèle courant, **inventés** |
 | Bennes à gravats, échafaudages, chantiers, boîtes aux lettres, panneaux, chariots, sacs, tables d'échecs, niches, guirlandes, enseignes au néon, étalages des commerces | **Inventés** (6e valeur à 1 dans la liste `d` des tuiles) ; les étalages suivent le type réel du commerce |
@@ -185,6 +201,7 @@ tools/build_map.py        en fait des tuiles de 250 m dans public/map/
 tools/decor.py            place le décor des rues et des places
 tools/hospitals.py        hôpitaux : bâtiments, portes, places d'ambulances
 tools/fire_stations.py    casernes de pompiers autour de la zone
+tools/police_stations.py  comisarías de la zone
 tools/services.py         garages et banques de la zone
 tools/areas.json          zones : nom, emprise, point de départ
 src/map/                  format des tuiles, projection, réseau de rues
@@ -193,6 +210,7 @@ src/vehicles/             caractéristiques, physique, modèles, dégâts, livr�
 src/fire/                 combustibles, propagation, flammes et fumée, suie, sons, pompiers
 src/missions/             format, moteur et fichiers des missions
 src/law/                  délits, témoins, alerte
+src/duty/                 pompier, ambulancier, policier : postes, appels, interventions
 src/taxi/                 tarif officiel, courses, taximètre à l'écran
 src/player/ src/ui/       joueur, passants et secouristes, mini-carte et plan
 ```

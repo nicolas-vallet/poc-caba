@@ -9,8 +9,8 @@ import { gap, type Job, kerb, type Me, type Outcome, park, type Site, type Spot 
 const LIT = 150, MINE = 38;
 /** How far the water goes, m. */
 const THROW = 17;
-/** One line of the player gives as much as the two of an ordinary crew. Invented, so that one person can do it. */
-const LINES = 2;
+/** One line of the player gives as much as four: two would never get the better of a whole shop. Invented, so that one person can do it. */
+const LINES = 4;
 /** Seconds at the fire after which others come to help. */
 const PATIENCE = 200;
 /** What a call brings: for coming, and for what has been saved, pesos. Invented. */

@@ -1,12 +1,24 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { gap, type Role } from '../src/duty/site';
 import type { Fire } from '../src/fire/fires';
+import { Progress } from '../src/save';
 import { DT, shift } from './shift';
 import { page } from './town';
 
 beforeAll(page);
 
 describe('the services', () => {
+  it('are counted in the saved game, and older ones without them still open', () => {
+    const a = new Progress(null), b = new Progress(null);
+    a.calls.medico = 3;
+    expect(b.import(a.export())).toBeNull();
+    expect(b.calls).toEqual({ bombero: 0, medico: 3, policia: 0 });
+    const old = JSON.parse(a.export());
+    delete old.calls;
+    expect(b.import(JSON.stringify(old))).toBeNull();
+    expect(b.calls.medico).toBe(0);
+  });
+
   it('have posts in the zone: the nearest street to the fire station, the police station, the emergency wards', async () => {
     const s = await shift(1, 'policia'), by = (r: Role) => s.duty.posts.filter((p) => p.role === r);
     expect([by('bombero').length, by('policia').length]).toEqual([1, 1]);
@@ -61,11 +73,10 @@ describe('a firefighter', () => {
       s.me.sprays = gap(s.me, top) < 14;
       return !s.duty.job;
     });
-    console.log(done, t, s.fires.list.map((o) => [o.fuel.kind, Math.round(o.power), o.most, gap(o.fuel.at(), s.me)]), s.brigade.engines.length);
     expect(done).toBe(true);
     expect(s.purse.calls.bombero).toBe(1);
     expect(s.purse.cash).toBeGreaterThan(30000);
-    expect(t).toBeGreaterThan(5);console.log('fire', t, s.purse.cash);
+    expect(t).toBeGreaterThan(5);
     expect(s.brigade.engines.length).toBe(0);
   }, 120000);
 });

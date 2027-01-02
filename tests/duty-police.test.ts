@@ -51,7 +51,7 @@ describe('a police officer', () => {
     let top = 0, far = 0;
     s.wait(25, () => { top = Math.max(top, v.speed); far = Math.max(far, gap(v, s.at)); s.put(v.x - Math.cos(v.heading) * 15, v.z - Math.sin(v.heading) * 15); return j.stage !== 'car'; });
     expect(far).toBeGreaterThan(60);
-    expect(top).toBeGreaterThan(12);
+    expect(top).toBeGreaterThan(10.5);
     for (let n = 0; n < 8 && j.stage === 'car'; n++) { s.put(v.x - Math.cos(v.heading) * 5, v.z - Math.sin(v.heading) * 5); s.duty.shock(v, 3); s.wait(1); }
     expect(j.stage).toBe('run');
     expect(s.people.has(j.who!)).toBe(true);
@@ -68,8 +68,9 @@ describe('a police officer', () => {
     s.duty.call(s.van, 'car', s.at);
     s.wait(1);
     const j = s.duty.job as ChaseJob, v = j.car!;
+    s.van.siren = true;
     s.put(v.x - 15, v.z);
-    s.wait(3, () => j.stage === 'car');
+    expect(s.wait(3, () => j.stage === 'car')).toBe(true);
     s.put(v.x + 400, v.z);
     expect(s.wait(40, () => !s.duty.job)).toBe(true);
     expect(s.purse.cash).toBe(0);

@@ -218,15 +218,18 @@ async function start(): Promise<void> {
     graph, fleet, traffic, people, fires, ambulances, random: Math.random,
     push: (x, z, r) => people.push(x, z, r), height: (x, z) => city.height(x, z), inside: (x, z) => city.inside(x, z), ready: (x, z, r) => city.ready(x, z, r),
     sight: (ax, az, bx, bz) => city.collision.sight(ax, 1.5, az, bx, 1.3, bz) === 1, address: (x, z) => city.net.address(x, z),
-    // Along the look, from the player on: the first flames, wall or ground.
+    // Along the look, from the player on: flames, or else the first wall or the ground.
     aim: () => {
       const d = camera.getWorldDirection(sights), p = camera.position, from = Math.hypot(player.x - p.x, player.z - p.z), flat = Math.hypot(d.x, d.z) || 1e-3;
+      // Flames almost in line are what one aims at: the nearest ones within reach.
+      const off = (o: { x: number; z: number }) => { const a = o.x - player.x, b = o.z - player.z; return Math.abs(Math.atan2(d.x * b - d.z * a, d.x * a + d.z * b)); };
+      const far = (o: { x: number; z: number }) => Math.hypot(o.x - player.x, o.z - player.z);
+      const aimed = fires.sources.filter((o) => far(o) < 17 && off(o) < 0.16 + 0.6 / Math.max(1, far(o))).sort((a, b) => far(a) - far(b))[0];
+      if (aimed) return { x: aimed.x, y: city.height(aimed.x, aimed.z) + 0.8, z: aimed.z };
       let x = p.x, y = p.y, z = p.z;
       for (let l = from + 1.2; l < from + 18; l += 0.3) {
         [x, y, z] = [p.x + (d.x / flat) * l, p.y + (d.y / flat) * l, p.z + (d.z / flat) * l];
-        const floor = city.height(x, z), f = fires.sources.find((o) => Math.hypot(o.x - x, o.z - z) < 1.1 && y < floor + 3.5);
-        if (f) return { x: f.x, y: city.height(f.x, f.z) + 0.6, z: f.z };
-        if (y <= floor + 0.05 || city.collision.push(x, z, 0.05)) break;
+        if (y <= city.height(x, z) + 0.05 || city.collision.push(x, z, 0.05)) break;
       }
       return { x, y: Math.max(city.height(x, z), y), z };
     },
@@ -332,7 +335,7 @@ async function start(): Promise<void> {
     player.figure.group.visible = false;
     if (v.spec.leans) rig.seat(rider.group);
     const role = Duty.of(v);
-    if (role) say(`${role === duty.role || missions.busy ? '' : `J : prendre son service de ${NAMES[role]}. `}B : allumer ou éteindre le gyrophare`, performance.now(), 6000);
+    if (role) say(`${role === duty.role || missions.busy ? '' : `J : prendre son service ${NAMES[role]}. `}B : allumer ou éteindre le gyrophare`, performance.now(), 6000);
   };
   /** Takes a seat; somebody else drives. */
   const board = (v: Vehicle) => {
@@ -926,7 +929,7 @@ async function start(): Promise<void> {
       const coming = waiting && !riding && traffic.cars.filter((v) => v.driver?.bus?.route.calls.some((c, i) => c.stop === waiting && i >= v.driver!.bus!.call))
         .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
       const stop = seat || services.job || services.booth ? null : services.near(at.x, at.z, !!riding), cost = stop && riding ? bill(riding) : 0;
-      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? (stop ? `${stop.name}. ${cost ? `E : réparer, ${pesos(cost)}` : 'Rien à réparer'}${paintable(riding.kind) && !riding.burnt ? `. N : repeindre, ${pesos(coatPrice(riding))}${law.disguisable ? ' (l\'alerte baissera)' : ''}` : ''}` : '') : offer || missions.talking || services.counter ? '' : missions.act ?? (missions.busy ? null : duty.act) ?? (missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : stop ? `E : ${stop.name}, déposer ou retirer de l'argent` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
+      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? (stop ? `${stop.name}. ${cost ? `E : réparer, ${pesos(cost)}` : 'Rien à réparer'}${paintable(riding.kind) && !riding.burnt ? `. N : repeindre, ${pesos(coatPrice(riding))}${law.disguisable ? ' (l\'alerte baissera)' : ''}` : ''}` : '') : offer || missions.talking || services.counter ? '' : missions.act ?? (missions.busy ? null : duty.act) ?? (missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : stop ? `E : ${stop.name}, déposer ou retirer de l'argent` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close && !duty.job?.busy ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
         : waiting ? `Arrêt ${waiting.name}, lignes ${waiting.lines.join(', ')}${coming ? `. Le ${coming.line} est à ${Math.round(Math.hypot(coming.x - at.x, coming.z - at.z))} m` : ''}` : '');
       const play = $<HTMLButtonElement>('play');
       if (play.disabled && city.ready(at.x, at.z, 120)) {
