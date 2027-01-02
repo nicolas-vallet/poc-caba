@@ -11,15 +11,10 @@
 <canvas id="view" aria-label="Vue du jeu"></canvas>
 
 <div id="hud" hidden>
+  <div id="corner">
   <div id="where"><strong id="street"></strong><span id="hood"></span></div>
-  <div id="alert" role="status" hidden><strong id="alert-level"></strong><span id="alert-note"></span><meter id="alert-cool" min="0" max="1" aria-label="Temps avant l'oubli"></meter></div>
-  <div id="clock"></div>
-  <div id="sky"><span id="weather"></span><span id="wind"></span></div>
-  <canvas id="mini" width="300" height="300" aria-label="Mini-carte"></canvas>
-  <div id="ride" hidden><div id="dial"><strong id="speed">0</strong><span>km/h</span></div><em id="kind"></em><meter id="wear" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="État du véhicule"></meter></div>
   <div id="taxi" hidden>
-    <strong id="fare"></strong>
-    <span id="fichas"></span>
+    <strong id="fare"></strong><span id="fichas"></span>
     <span id="dest"></span>
     <meter id="mood" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Humeur du client"></meter>
     <span id="cash"></span>
@@ -32,7 +27,14 @@
     <label id="notice" hidden>Méfiance <meter id="doubt" min="0" max="1" low="0.4" high="0.75" optimum="0"></meter></label>
     <label id="task" hidden>Essence versée <meter id="work" min="0" max="1"></meter></label>
   </div>
+  <div id="alert" role="status" hidden><strong id="alert-level"></strong><span id="alert-note"></span><meter id="alert-cool" min="0" max="1" aria-label="Temps avant l'oubli"></meter></div>
+  </div>
+  <div id="clock"></div>
+  <div id="sky"><span id="weather"></span><span id="wind"></span></div>
+  <canvas id="mini" width="300" height="300" aria-label="Mini-carte"></canvas>
+  <div id="ride" hidden><div id="dial"><strong id="speed">0</strong><span>km/h</span></div><em id="kind"></em><meter id="wear" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="État du véhicule"></meter></div>
   <meter id="health" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Santé"></meter>
+  <div id="gps" hidden><strong id="gps-left"></strong><span id="gps-name"></span></div>
   <div id="hint" role="status"></div>
 </div>
 
@@ -96,7 +98,19 @@
 
 <div id="plan" hidden>
   <canvas id="full"></canvas>
-  <p><span id="order">Cliquez sur un endroit pour vous y rendre.</span> Les carrés bleus sont les arrêts de colectivo, les H les hôpitaux et cliniques (bord vert : une guardia), les ronds rouges à lettre les gens qui ont du travail, les clés orange les garages, les $ verts les banques, les traits verts les pistes cyclables, les flammes les incendies. <kbd>M</kbd> ferme le plan.</p>
+  <p><span id="order"></span> Les carrés bleus sont les arrêts de colectivo, les H les hôpitaux et cliniques (bord vert : une guardia), les ronds rouges à lettre les gens qui ont du travail, les clés orange les garages, les $ verts les banques, les traits verts les pistes cyclables, les flammes les incendies. <kbd>M</kbd> ferme le plan.</p>
+  <div id="route" role="dialog" aria-label="Destination" hidden>
+    <strong id="route-name"></strong><span id="route-note"></span>
+    <button id="route-gps"><kbd>1</kbd> Itinéraire GPS</button>
+    <button id="route-jump"><kbd>2</kbd> Se téléporter</button>
+    <button id="route-clear"><kbd>3</kbd> Effacer l'itinéraire</button>
+  </div>
+</div>
+
+<div id="confirm" role="alertdialog" aria-label="Confirmation" aria-describedby="confirm-text" hidden>
+  <p id="confirm-text"></p>
+  <button id="confirm-keep"><kbd>1</kbd> Continuer</button>
+  <button id="confirm-quit"><kbd>2</kbd> Abandonner</button>
 </div>
 
 <main id="start">
@@ -111,12 +125,12 @@
     <div><dt><kbd>F</kbd></dt><dd>monter, descendre (à un arrêt, prendre le colectivo)</dd></div>
     <div><dt><kbd>V</kbd></dt><dd>vue à la première ou à la troisième personne, à pied comme en véhicule</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>au volant, klaxonner (sonnette à vélo)</dd></div>
-    <div><dt><kbd>N</kbd></dt><dd>au volant, allumer ou éteindre les phares</dd></div>
+    <div><dt><kbd>L</kbd></dt><dd>au volant, allumer ou éteindre les phares</dd></div>
     <div><dt><kbd>B</kbd></dt><dd>gyrophare et sirène, au volant d'une ambulance ou d'un camion de pompiers</dd></div>
     <div><dt><kbd>E</kbd></dt><dd>parler, continuer un dialogue, prendre ou verser (touche maintenue), faire réparer devant un garage, entrer dans une banque</dd></div>
     <div><dt><kbd>P</kbd></dt><dd>partie : missions, sauvegarde, test de fluidité</dd></div>
-    <div><dt><kbd>M</kbd></dt><dd>plan du quartier</dd></div>
-    <div><dt><kbd>L</kbd></dt><dd>au volant d'un taxi, libre ou hors service</dd></div>
+    <div><dt><kbd>M</kbd></dt><dd>plan du quartier : un clic, puis itinéraire GPS ou téléportation</dd></div>
+    <div><dt><kbd>R</kbd></dt><dd>au volant d'un taxi, libre ou hors service</dd></div>
     <div><dt><kbd>T</kbd></dt><dd>avancer l'heure</dd></div>
     <div><dt><kbd>C</kbd></dt><dd>changer le temps qu'il fait</dd></div>
     <div><dt><kbd>G</kbd></dt><dd>qualité d'image</dd></div>

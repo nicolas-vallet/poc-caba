@@ -33,6 +33,8 @@ export class Vehicle implements VehicleState, Solid {
   sway = 0;
   skid = 0;
   readonly id = serial++;
+  /** 0 … 1, drawn from the place where it first stood: what makes it different from others of its kind, such as what hangs inside. */
+  readonly seed: number;
   rig: Rig | null = null;
   /** Emergency lights on. */
   siren = false;
@@ -51,6 +53,7 @@ export class Vehicle implements VehicleState, Solid {
 
   constructor(readonly kind: VehicleKind, readonly paint: number, public x: number, public z: number, public heading: number, public lit = false, readonly line: string | null = null) {
     this.spec = specOf(kind, paint);
+    this.seed = hash2(Math.round(x * 10), Math.round(z * 10));
     this.mesh = parkedMesh(kind, paint, lit, line);
     this.place();
   }

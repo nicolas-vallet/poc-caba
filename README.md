@@ -21,11 +21,11 @@ npm run build    # site statique dans dist/
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
 | E | parler à quelqu'un qui a du travail, continuer un dialogue ; prendre un objet, et le garder enfoncé pour s'en servir ; au volant devant un garage, faire réparer ; à pied devant une banque, ouvrir le guichet |
 | P | partie : journal des missions, sauvegarde, test de fluidité |
-| M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
+| M | plan du quartier (un clic sur un endroit, puis 1 pour l'itinéraire GPS ou 2 pour s'y téléporter ; en taxi avec chauffeur, le clic change la destination) |
 | H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
-| N | au volant : allumer ou éteindre les phares (ils s'allument seuls la nuit et sous la pluie) |
+| L | au volant : allumer ou éteindre les phares (ils s'allument seuls la nuit et sous la pluie) |
 | B | au volant d'une ambulance ou d'un camion de pompiers : gyrophare et sirène |
-| L | au volant d'un taxi : libre ou hors service |
+| R | au volant d'un taxi : libre ou hors service (confirmation demandée si un client est à bord) |
 | V | passer de la vue à la troisième personne à la première, à pied comme au volant, et retour |
 | T | avancer l'heure de 2 h |
 | C | changer le temps qu'il fait |
@@ -36,6 +36,12 @@ Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo, ambulance, 
 Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
 
 Les véhicules sont **bien plus vifs que dans la réalité**, pour le plaisir de conduire : une voiture passe de 0 à 50 km/h en 2,2 s et s'arrête depuis 50 km/h en 7,4 m. Les réglages sont dans `src/vehicles/specs.ts` et en tête de `src/vehicles/physics.ts`. La nuit, les surfaces renvoient moins de lumière que le jour, pour que les phares n'éblouissent pas.
+
+Ils sont aussi **trois fois plus résistants** qu'un réglage réaliste (`TOUGH` dans `src/vehicles/damage.ts`) : état du moteur et direction faussée. Les bosses, elles, restent aussi visibles.
+
+**GPS** : l'itinéraire choisi sur le plan s'affiche en violet sur le plan et la mini-carte. Au volant il suit les sens de circulation, à pied il prend le plus court. Il reste affiché pendant une course ou une mission, à côté de leur propre trajet ; la téléportation, elle, est alors fermée.
+
+**Abandon** : quitter le service ou le taxi avec un client à bord, ou abandonner une mission depuis le menu, demande toujours une confirmation.
 
 Au klaxon, ceux qui précèdent accélèrent jusqu'à la limite (60 km/h en avenue, 40 en rue), se serrent et contournent ce qui bloque leur file s'il y a une autre voie. Ils ne grillent pas les feux et n'entrent pas dans un carrefour dont la sortie est pleine. Les autres conducteurs klaxonnent aussi, mais seulement derrière un véhicule arrêté sans raison, à deux au plus, et pas dans une file qui attend un feu. Les sons sont **calculés** par le jeu, sans enregistrement.
 
@@ -48,6 +54,8 @@ Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuage
 V change de vue à pied, au volant, et comme client d'un taxi ou d'un colectivo. À pied, on voit son corps en baissant les yeux ; les touches de côté font alors marcher de côté. Au volant, la souris tourne la tête, la molette rapproche le regard, et les yeux reviennent vers la route quand on roule.
 
 Chaque véhicule a son habitacle (`src/interior/`), construit aux cotes de sa carrosserie : tableau de bord, aiguilles qui suivent la vitesse et le régime, écran avec le vrai plan des rues, radio, sièges, ceintures, portières, mains du joueur sur le volant ou le guidon. Les rétroviseurs montrent ce qui se passe derrière. La pluie ruisselle sur les vitres et les essuie-glaces la chassent ; un pare-brise abîmé se fend. Les matières (cuir, tissu, moquette, métal brossé, bois) sont calculées par le jeu. Une voiture sur deux environ roule avec un ou plusieurs passagers.
+
+Sous le rétroviseur des voitures et des taxis, ou en haut du pare-brise des camions et des colectivos, pend l'un des 22 objets de `src/interior/charms.ts`, ou rien dans un quart des véhicules environ (choix et proportion **inventés**, toujours les mêmes pour un même véhicule). C'est un vrai pendule (`src/interior/sway.ts`) : il part vers l'extérieur des virages, vers l'avant au freinage, vrille et bute contre le pare-brise. Les gouttes de pluie subissent les mêmes forces, plus leur poids et le vent de la vitesse, sur chaque vitre.
 
 Le détail n'existe que pour le véhicule où l'on est : environ 240 000 triangles, retirés en sortant. Les rétroviseurs se contentent d'une rue simplifiée (arbres et véhicules sommaires, seulement les passants de derrière), redessinée une image sur trois en qualité haute, une sur quatre sinon, et jamais quand on ne les regarde pas.
 

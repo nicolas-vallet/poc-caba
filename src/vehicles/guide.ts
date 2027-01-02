@@ -21,7 +21,7 @@ export class Guide {
   }
 
   /** False when there is no way. */
-  lead(v: Vehicle, t: Goal): boolean {
+  lead(v: Pick<Vehicle, 'x' | 'z' | 'heading'>, t: Goal): boolean {
     const here = this.graph.closest(v.x, v.z, v.heading);
     if (!here) return false;
     const k = this.plan.indexOf(here.edge);
