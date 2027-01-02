@@ -48,6 +48,8 @@ export interface Driver {
   /** Seconds before it may use its horn again, and how often it did without result. */
   hush: number;
   honks: number;
+  /** Seconds left to push slowly what has fallen on the road. */
+  nudge: number;
   /** Seconds before it may change lanes again. */
   settled: number;
 }
@@ -56,7 +58,7 @@ export interface Driver {
 export interface Service { route: BusRoute; call: number; dwell: number; /** True while the doors are open at a stop. */ open: boolean }
 
 /** Something traffic must not run over: x, z, radius. */
-export type Obstacle = { x: number; z: number; r: number };
+export type Obstacle = { x: number; z: number; r: number; /** A thing, which can be pushed aside. */ soft?: boolean };
 
 /** Distance from the axis of the street, to the right of travel. */
 export function laneOffset(e: Edge, bus: boolean, pick: number): number {
@@ -158,7 +160,7 @@ export class Traffic {
     const d: Driver = v.driver = {
       edge, next, s, lane, nextLane: 0, waited: 0, stun: 0, back: 0, astray: false, temper: 0.85 + this.random() * 0.3,
       plan: null, leg: 0, bus: null, goal: null, arrived: false, hold: false,
-      urge: 0, stop: null, ahead: null, hush: 2 + this.random() * 4, honks: 0, settled: 0,
+      urge: 0, stop: null, ahead: null, hush: 2 + this.random() * 4, honks: 0, settled: 0, nudge: 0,
     };
     if (next) d.nextLane = laneOffset(next, v.kind === 'colectivo', this.random());
     if (!this.fleet.all.has(v)) { this.fleet.add(v); v.speed = 5; }
@@ -432,7 +434,16 @@ export class Traffic {
       if ((o.driver && first || urgent) && same < 0.97 && o.speed > 0.5)
         for (const t of [0.6, 1.2]) look(o.x + Math.cos(o.heading) * o.speed * t, o.z + Math.sin(o.heading) * o.speed * t, reach, wide + 0.2, o);
     }
-    for (const p of people) look(p.x, p.z, p.r, p.r + 0.35);
+    d.nudge -= dt;
+    for (const p of people) {
+      if (!p.soft) { look(p.x, p.z, p.r, p.r + 0.35); continue; }
+      if (Math.abs(p.x - v.x) > 36 || Math.abs(p.z - v.z) > 36) continue;
+      const was = gap;
+      look(p.x, p.z, p.r, p.r);
+      if (gap === was) continue;
+      if (d.nudge <= 0 && d.waited > 5) d.nudge = 5;
+      if (d.nudge > 0) { gap = was; want = Math.min(want, 2); }
+    }
     if (gap < 34) want = Math.min(want, Math.sqrt(2 * 3.4 * this.pace ** 2 * Math.max(0, gap - (hurry ? 1.6 : 2.1))));
     const blocked = gap < 3 && !hold && !d.hold && !d.arrived && !d.bus?.open;
     d.waited = v.speed < 0.3 && !d.hold && !d.arrived ? d.waited + dt : 0;

@@ -4,6 +4,7 @@ import { type Road, RoadNetwork } from '../map/roads';
 import type { MapIndex, RoadTuple, TileData } from '../map/types';
 import type { BusData } from '../vehicles/buses';
 import { CollisionWorld } from './collision';
+import { type Prop, Props } from './props';
 import { LampMap } from './lamps';
 import { StreetMap } from './streetMap';
 import { buildTile, disposeTile, KERB, type TileMesh } from './tileMesh';
@@ -16,6 +17,7 @@ interface Tile { i: number; j: number; data: TileData; mesh: TileMesh }
 export class City {
   readonly group = new THREE.Group();
   readonly collision = new CollisionWorld();
+  readonly props = new Props(this);
   onLoad: (key: string, i: number, j: number, roads: Road[]) => void = () => {};
   onSignal: (x: number, z: number) => void = () => {};
   onDrop: (key: string) => void = () => {};
@@ -90,7 +92,7 @@ export class City {
       const { key, i, j, data } = next;
       this.pending.delete(key);
       const roads = this.roadsIn.get(key) ?? [];
-      const mesh = buildTile(key, i, j, this.index.tile, data, this.net, roads, this.collision);
+      const mesh = buildTile(key, i, j, this.index.tile, data, this.net, roads, this.collision, this.props);
       this.group.add(mesh.group);
       this.tiles.set(key, { i, j, data, mesh });
       this.lampMap.dirty = this.streetMap.dirty = true;
@@ -110,9 +112,17 @@ export class City {
         this.group.remove(t.mesh.group);
         disposeTile(t.mesh.group);
         this.collision.remove(key);
+        this.props.drop(key);
         this.tiles.delete(key);
         this.onDrop(key);
       }
+  }
+
+  /** A street lamp that has fallen lights nothing any more. */
+  putOut(p: Prop): void {
+    if (!p.lamp) return;
+    for (const t of this.tiles.values()) { const i = (t.mesh.lamps as object[]).indexOf(p.lamp); if (i >= 0) t.mesh.lamps.splice(i, 1); }
+    this.lampMap.dirty = true;
   }
 
   /** True once every tile within `r` metres is built. */

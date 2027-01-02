@@ -53,7 +53,19 @@ async function start(): Promise<void> {
   fleet.keepClear = (x, z) => network.stops.some((s) => Math.abs(s.x - x) < 15 && Math.abs(s.z - z) < 15 && Math.hypot(s.x - x, s.z - z) < 15);
   const people = new People(graph);
   people.height = (x, z) => city.height(x, z);
-  people.push = (x, z, r) => city.collision.push(x, z, r);
+  const { props } = city;
+  people.push = (x, z, r) => {
+    const a = city.collision.push(x, z, r), b = props.push(x + (a?.[0] ?? 0), z + (a?.[1] ?? 0), r);
+    return a && b ? [a[0] + b[0], a[1] + b[1]] : a ?? b;
+  };
+  people.struck = (x, z, r, vx, vz) => props.knock(x, z, r, vx, vz);
+  props.onBreak = (p, x, y, z, speed) => {
+    city.putOut(p);
+    const soil = p.hold > 0, wood = p.kind === 'tree' || p.kind === 'post';
+    if (p.stuff.glass) effects.shatter(x, y + 0.6, z, 26, 0.85);
+    if (soil || wood) effects.shatter(x, 0.25, z, wood ? 22 : 9, wood ? 0.28 : 0.5);
+    if (p.stuff.power && speed > 2) effects.shatter(x, y + 0.3, z, 0, 0, 14);
+  };
   city.onSignal = (x, z) => graph.addSignal(x, z);
   picture.onChange = (_, q) => {
     sky.setShadow(q.shadow);
@@ -71,7 +83,7 @@ async function start(): Promise<void> {
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 70, 0.5, 0.7, 1.3);
-  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, falling.group, taxi.group, player.figure.group, beam, beam.target);
+  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, falling.group, taxi.group, props.group, player.figure.group, beam, beam.target);
   picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
@@ -205,7 +217,8 @@ async function start(): Promise<void> {
 
   const ground = {
     push: (x: number, z: number, r: number): [number, number] | null => {
-      const a = city.collision.push(x, z, r);
+      props.shove(x, z, r, Math.cos(player.heading) * player.speed, Math.sin(player.heading) * player.speed, STEP);
+      const a = people.push(x, z, r);
       let px = a?.[0] ?? 0, pz = a?.[1] ?? 0;
       const b = people.shove(x + px, z + pz, r, player.speed);
       if (b) { px += b[0]; pz += b[1]; }
@@ -220,7 +233,11 @@ async function start(): Promise<void> {
   // People among the vehicles: nobody is driven through, the player included.
   fleet.onStep = (near) => {
     people.contacts(near);
+    const flying = props.items.some((o) => !o.body.asleep && o.body.speed > 1.5);
+    if (flying) people.dodge();
     if (riding || !playing) return;
+    const blow = flying && player.down < 1.2 ? props.knock(player.x, player.z, RADIUS, 0, 0) : null;
+    if (blow && blow.speed > 1) player.knock(blow.vx, blow.vz, Math.max(2.6, blow.speed * 1.4));
     for (const v of near) {
       const c = touchCircle(player.x, player.z, RADIUS + 0.03, v);
       if (!c) continue;
@@ -272,6 +289,8 @@ async function start(): Promise<void> {
     const at = riding ?? player;
     city.update(at.x, at.z);
     fleet.update(at.x, at.z);
+    props.update(at.x, at.z, fleet.all);
+    props.wind = [weather.windX * 0.3, weather.windZ * 0.3];
 
     if (playing && input.hit('KeyM')) togglePlan(!planOpen);
     if (offer) {
@@ -352,7 +371,7 @@ async function start(): Promise<void> {
       const me = { x: at.x, z: at.z, r: riding ? 1 : RADIUS };
       traffic.pace = 1 - 0.2 * weather.wet;
       people.rain = weather.rain;
-      traffic.update(dt, sky.time, at.x, at.z, riding ? people.obstacles() : [...people.obstacles(), me]);
+      traffic.update(dt, sky.time, at.x, at.z, [...people.obstacles(), ...props.obstacles(), ...(riding ? [] : [me])]);
       ambulances.update(dt, at.x, at.z);
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
       job.update(dt, sky.hour);

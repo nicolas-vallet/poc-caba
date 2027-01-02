@@ -5,11 +5,21 @@ import { crowdGeometry } from '../player/body';
 import { banner, type Cell, label, picture } from './art';
 import { MeshBuilder } from './geometry';
 import { EMIT } from './materials';
+import type { Piece } from './props';
+import { STUFF } from './stuff';
 
 /** Painted solids, and pictures that share the sheet of art.ts. */
-export class Kit { constructor(readonly solid = new MeshBuilder(), readonly art = new MeshBuilder()) {} }
+export class Kit {
+  /** Where the separate things of a model begin: the chairs around a table. */
+  readonly marks: { kind: string; x: number; z: number; solid: number; art: number }[] = [];
+  constructor(readonly solid = new MeshBuilder(), readonly art = new MeshBuilder()) {}
+  mark(kind: string, x: number, z: number): void { this.marks.push({ kind, x, z, solid: this.solid.size, art: this.art.size }); }
+}
 
+/** An obstacle: x, z, radius. */
 type Block = (x: number, z: number, r: number) => void;
+/** Something that can be knocked over: kind (see stuff.ts), place, angle, what draws it, its obstacles for people on foot. */
+export type Put = (kind: string, x: number, y: number, z: number, a: number, pieces: Piece[], rounds: [number, number, number][], wires?: Piece[]) => void;
 type Scenery = NonNullable<TileData['d']>[number];
 
 interface Model {
@@ -81,20 +91,22 @@ const MODELS: Record<string, Model> = {
   /** Green igloo of the recycling scheme, emptied by crane. */
   bell: {
     versions: 2, solid: [[-0.45, 0, 0.55], [0.45, 0, 0.55]],
-    draw: ({ solid: b, art }, n) => {
+    draw: (k, n) => {
+      const { solid: b, art } = k;
       b.mat(0.55).box(0, 0, 0, 0, 0.08, 0, 1.75, 1.15, 1.1, 0x2c8a4b);
       b.box(0, 0, 0, 0, 1.23, 0, 1.6, 0.2, 0.95, 0x257a41);
       b.box(0, 0, 0, 0, 1.43, 0, 1.2, 0.1, 0.6, 0x1e6636);
       b.box(0, 0, 0, 0, 0, 0, 1.5, 0.1, 0.9, 0x222222);
       for (const s of [-1, 1]) b.box(0, 0, 0, s * 0.3, 1.24, 0.56, 0.3, 0.16, 0.05, 0x111111);
       for (const t of [0, Math.PI]) panel(art, 0, 0.18, t ? -0.56 : 0.56, 0.95, 0.95, t, picture('recycle'));
-      if (n) { b.mat(0.9).box(0.3, 0.1, 0.5, 0.9, 0, 0.1, 0.42, 0.3, 0.36, 0xa9814f); }
+      if (n) { const c = Math.cos(0.5), s = Math.sin(0.5), x = 0.3 + c * 0.9 - s * 0.1, z = 0.1 + s * 0.9 + c * 0.1; k.mark('carton', x, z); b.mat(0.9).box(x, z, 0.5, 0, 0, 0, 0.42, 0.3, 0.36, 0xa9814f); }
     },
   },
   /** Grey container for household waste, with what did not fit. */
   dump: {
     versions: 3, solid: [[-0.45, 0, 0.55], [0.45, 0, 0.55]],
-    draw: ({ solid: b }, n) => {
+    draw: (k, n) => {
+      const b = k.solid;
       b.mat(0.5).box(0, 0, 0, 0, 0.18, 0, 1.7, 0.95, 1.05, 0x3d4548);
       for (let i = -3; i <= 3; i++) for (const s of [-1, 1]) b.box(0, 0, 0, i * 0.25, 0.22, s * 0.54, 0.05, 0.85, 0.04, 0x343b3e);
       b.box(0, 0, 0, 0, 1.13, 0, 1.78, 0.07, 1.13, 0x22282a);
@@ -103,6 +115,7 @@ const MODELS: Record<string, Model> = {
       for (const u of [-0.7, 0.7]) for (const v of [-0.4, 0.4]) wheel(b, u, v, 0.09);
       for (let i = 0; i < n * 2; i++) {
         const x = 1.05 + 0.33 * (i % 2), z = -0.25 + 0.4 * (i >> 1), r = 0.2 + 0.05 * hash2(i, n);
+        k.mark('bag', x, z);
         b.mat(0.35).lathe(x, z, [[r * 0.8, 0], [r, r * 0.7], [r * 0.7, r * 1.5], [r * 0.15, r * 1.9], [r * 0.3, r * 2.2]], 7, [0x15171a, 0x2a2d30, 0xdfe2e0][(i + n) % 3]);
       }
     },
@@ -259,16 +272,16 @@ const MODELS: Record<string, Model> = {
     },
   },
   table: {
-    versions: 3, solid: [[0, 0, 0.6]], small: true,
-    draw: ({ solid: b }, n) => {
+    versions: 3, solid: [[0, 0, 0.33]], small: true,
+    draw: (k, n) => {
+      const b = k.solid;
       const hex = [0x7a4a26, 0xb3322b, 0x2c6b4c][n];
       b.mat(0.5, 0.3).tube(0, 0, 0, 0.72, 0.03, 0x222222);
       b.tube(0, 0, 0, 0.03, 0.22, 0x222222, 9);
       b.mat(0.5).tube(0, 0, 0.72, 0.03, 0.33, [0x8a5a30, 0xe6e2d8, 0x8a5a30][n], 12);
-      chair(b, -0.58, 0, -1, hex);
-      chair(b, 0.58, 0, 1, hex);
       b.mat(0.3).tube(0.1, 0.05, 0.75, 0.09, 0.035, 0xf2f2ee, 8);
       b.tube(-0.12, -0.08, 0.75, 0.2, 0.03, 0x27502f, 7, 0.012);
+      for (const s of [-1, 1]) { k.mark('chair', s * 0.58, 0); chair(b, s * 0.58, 0, s, hex); }
     },
   },
   board: {
@@ -279,22 +292,24 @@ const MODELS: Record<string, Model> = {
     },
   },
   crates: {
-    small: true, versions: 2, solid: [[0, 0, 0.45]],
-    draw: ({ solid: b }, n) => {
+    small: true, versions: 2, solid: [],
+    draw: (k, n) => {
+      const b = k.solid;
       const fruit = [[0xd9822b, 0xc8201e, 0x6c9a35, 0xe0c040], [0xf0c030, 0x5d8a34, 0xb5372a, 0x8a4f8f]][n];
       for (let row = 0; row < 2; row++)
         for (let i = 0; i < 2; i++) {
           const x = -0.33 + i * 0.66, z = -0.12 + row * 0.42, y = 0.55 - row * 0.28;
+          k.mark('crate', x, z);
           b.mat(0.85).box(0, 0, 0, x, 0, z, 0.58, y, 0.38, 0x7d5d38);
           b.box(0, 0, 0, x, y, z, 0.62, 0.14, 0.4, 0xb08a55);
           b.mat(0.5);
-          for (let k = 0; k < 15; k++) { const fx = x - 0.24 + (k % 5) * 0.12, fz = z - 0.12 + Math.floor(k / 5) * 0.12; b.lathe(fx, fz, [[0.03, y + 0.12], [0.062, y + 0.17], [0.001, y + 0.235]], 6, fruit[row * 2 + i]); }
+          for (let q = 0; q < 15; q++) { const fx = x - 0.24 + (q % 5) * 0.12, fz = z - 0.12 + Math.floor(q / 5) * 0.12; b.lathe(fx, fz, [[0.03, y + 0.12], [0.062, y + 0.17], [0.001, y + 0.235]], 6, fruit[row * 2 + i]); }
         }
     },
   },
   pots: {
-    small: true, solid: [[0, 0, 0.45]],
-    draw: ({ solid: b }) => { for (let i = 0; i < 6; i++) { const x = -0.4 + (i % 3) * 0.4, z = i < 3 ? -0.15 : 0.2; b.mat(0.8).lathe(x, z, [[0.09, 0], [0.13, 0.24]], 8, 0xa4563a); plant(b, x, 0.2, z, 0.18, 0.45, i, [0xe23b4e, 0xf2b705, 0xf7f3ea][i % 3]); } },
+    small: true, solid: [],
+    draw: (k) => { const b = k.solid; for (let i = 0; i < 6; i++) { const x = -0.4 + (i % 3) * 0.4, z = i < 3 ? -0.15 : 0.2; k.mark('pot', x, z); b.mat(0.8).lathe(x, z, [[0.09, 0], [0.13, 0.24]], 8, 0xa4563a); plant(b, x, 0.2, z, 0.18, 0.45, i, [0xe23b4e, 0xf2b705, 0xf7f3ea][i % 3]); } },
   },
   /** Lit green cross of the pharmacies, square to the wall. */
   cross: {
@@ -524,27 +539,57 @@ function special(k: Kit, item: Scenery, x: number, y: number, z: number, a: numb
   return true;
 }
 
-/** Puts the scenery of a tile down. `far` can be seen from anywhere, `near` only from close by. */
-export function placeDecor(d: TileData, kerb: number, far: Kit, near: Kit, block: Block): void {
+/** Signs on a post all fall the same way. */
+const SAME: Record<string, string> = { hpost: 'sign', taxi: 'sign' };
+
+/**
+ * Puts the scenery of a tile down. `far` can be seen from anywhere, `near` only from close by.
+ * With `put`, whatever can move is handed over to it instead of being an obstacle for ever.
+ */
+export function placeDecor(d: TileData, kerb: number, far: Kit, near: Kit, block: Block, put?: Put): void {
+  /** Cables by the posts they hang from. */
+  const wires = new Map<string, Piece[]>(), posts: (() => void)[] = [];
+  const hang = (x: number, z: number, p: Piece) => { const k = `${Math.round(x * 2)}_${Math.round(z * 2)}`; (wires.get(k) ?? wires.set(k, []).get(k)!).push(p); };
   for (const item of d.d ?? []) {
     const [cx, cz, deg, kind, info] = item, x = cx / 100, z = cz / 100, a = (deg * Math.PI) / 180, m = MODELS[kind];
     const r = hash2(cx, cz);
     // Containers stand on the carriageway where there is room.
     const y = m?.flat || ((kind === 'dump' || kind === 'bell') && (d.r ?? []).some((p) => inPoly(p, cx, cz))) ? 0 : kerb;
+    const before = near.solid.size;
     special(kind === 'post' ? near : far, item, x, y, z, a);
+    if (kind === 'post') {
+      const cables = near.solid.since(before), [dx, dz] = info ? String(info).split('|').map((v) => Number(v) / 100) : [0, 0];
+      hang(x, z, cables);
+      if (info) hang(x + dx, z + dz, cables);
+    }
     if (!m) continue;
     const stone = typeof info === 'string' && info.endsWith('|m');
     const k = m.small ? near : far, n = kind === 'statue' || kind === 'bust' ? Number(stone) : Math.floor(r * 977) % (m.versions ?? 1), one = model(kind, n);
+    const s0 = k.solid.size, a0 = k.art.size, at = (u: number, v: number): [number, number] => [x + Math.cos(a) * u - Math.sin(a) * v, z + Math.sin(a) * u + Math.cos(a) * v];
     k.solid.stamp(one.solid, x, y, z, a);
     k.art.stamp(one.art, x, y, z, a);
-    for (const [u, v, q] of m.solid ?? []) block(x + Math.cos(a) * u - Math.sin(a) * v, z + Math.sin(a) * u + Math.cos(a) * v, q);
+    const own = (m.solid ?? []).map(([u, v, q]): [number, number, number] => [...at(u, v), q]), name = SAME[kind] ?? kind, extra: Piece[] = [];
+    // The thing itself, then those that stand around it.
+    const list = [{ kind: name, x: 0, z: 0, solid: 0, art: 0 }, ...one.marks];
+    list.forEach((o, i) => {
+      const next = list[i + 1] ?? { solid: one.solid.size, art: one.art.size }, [px, pz] = i ? at(o.x, o.z) : [x, z];
+      const rounds = i ? [[px, pz, STUFF[o.kind].foot!] as [number, number, number]] : own;
+      if (next.solid === o.solid && next.art === o.art) return;
+      if (!put || !STUFF[o.kind]) { for (const q of rounds) block(...q); return; }
+      const pieces = [{ slot: k.solid.slot, from: s0 + o.solid, count: next.solid - o.solid }, { slot: k.art.slot, from: a0 + o.art, count: next.art - o.art }].filter((p) => p.count);
+      const go = () => put(o.kind, px, y, pz, a, i ? pieces : [...pieces, ...extra], rounds, kind === 'post' ? wires.get(`${Math.round(x * 2)}_${Math.round(z * 2)}`) : undefined);
+      posts.push(go);
+    });
     if ((kind === 'statue' || kind === 'sculpture' || kind === 'bust' || kind === 'plaque') && typeof info === 'string' && info.length > 2) {
       const t = new MeshBuilder();
       if (kind === 'plaque') panel(t, 0, 0.5, 0.266, 0.54, 0.14, 0, label(info.slice(0, -2), '#5b4d2a', '#f0e6c0'));
       else panel(t, 0, 0.8, kind === 'bust' ? 0.23 : 0.43, kind === 'bust' ? 0.46 : 0.8, kind === 'bust' ? 0.1 : 0.16, 0, label(info.slice(0, -2), '#5b4d2a', '#f0e6c0'));
+      const from = near.art.size;
       near.art.stamp(t, x, y, z, a);
+      extra.push(near.art.since(from));
     }
   }
+  for (const go of posts) go();
 }
 
 /** Flowerpots and washing on the balconies, aerials on the roofs: all invented. */
@@ -579,15 +624,21 @@ export function treePits(d: TileData, ox: number, oz: number, kerb: number, net:
 }
 
 /** Railings of the squares. */
-export function railings(d: TileData, kerb: number, b: MeshBuilder, wall: (ax: number, az: number, bx: number, bz: number) => void): void {
+export function railings(d: TileData, kerb: number, b: MeshBuilder, wall: (ax: number, az: number, bx: number, bz: number, piece: Piece) => void): void {
   for (const l of d.v ?? [])
     for (let i = 2; i < l.length; i += 2) {
       const ax = l[i - 2] / 100, az = l[i - 1] / 100, bx = l[i] / 100, bz = l[i + 1] / 100, n = Math.hypot(bx - ax, bz - az), a = Math.atan2(bz - az, bx - ax);
-      wall(ax, az, bx, bz);
+      if (n < 0.05) continue;
       b.mat(0.5, 0.4);
-      for (const y of [0.15, 1.35]) b.box((ax + bx) / 2, (az + bz) / 2, a, 0, kerb + y, 0, n, 0.05, 0.05, 0x1f3a2c);
-      for (let s = 0.07; s < n; s += 0.14) b.box(ax, az, a, s, kerb, 0, 0.02, 1.55, 0.02, 0x1f3a2c);
-      for (let s = 0; s < n; s += 2.5) b.box(ax, az, a, s, kerb, 0, 0.08, 1.65, 0.08, 0x1f3a2c);
+      // One panel after the other: each can be torn down by itself.
+      const count = Math.max(1, Math.round(n / 2.5)), w = n / count;
+      for (let k = 0; k < count; k++) {
+        const from = b.size, at = (s: number): [number, number] => [ax + Math.cos(a) * s, az + Math.sin(a) * s];
+        for (const y of [0.15, 1.35]) b.box(ax, az, a, (k + 0.5) * w, kerb + y, 0, w, 0.05, 0.05, 0x1f3a2c);
+        for (let s = 0.14; s < w - 0.05; s += 0.14) b.box(ax, az, a, k * w + s, kerb, 0, 0.02, 1.55, 0.02, 0x1f3a2c);
+        b.box(ax, az, a, k * w, kerb, 0, 0.08, 1.65, 0.08, 0x1f3a2c);
+        wall(...at(k * w), ...at((k + 1) * w), b.since(from));
+      }
     }
 }
 

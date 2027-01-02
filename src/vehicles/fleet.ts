@@ -14,6 +14,8 @@ const SHOW = 190;
 /** Within this distance of the player every contact is worked out, m. */
 export const REACH = 50;
 const PARKED: Controls = { throttle: 0, steer: 0, handbrake: true };
+/** Two-wheelers without their rider, kg. */
+const EMPTY: Partial<Record<VehicleKind, number>> = { bici: 15, moto: 140 };
 let serial = 0;
 
 export class Vehicle implements VehicleState, Solid {
@@ -25,11 +27,11 @@ export class Vehicle implements VehicleState, Solid {
   sway = 0;
   skid = 0;
   readonly id = serial++;
-  readonly im: number;
-  readonly ii: number;
   rig: Rig | null = null;
   /** Emergency lights on. */
   siren = false;
+  /** Lies on the ground, in the hands of props.ts. */
+  fallen = false;
   /** Set while the computer drives. */
   driver: Driver | null = null;
   readonly damage = new Damage();
@@ -38,11 +40,13 @@ export class Vehicle implements VehicleState, Solid {
 
   constructor(readonly kind: VehicleKind, readonly paint: number, public x: number, public z: number, public heading: number, readonly lit = false, readonly line: string | null = null) {
     this.spec = specOf(kind, paint);
-    this.im = 1 / this.spec.mass;
-    this.ii = this.im / gyration(this.spec);
     this.mesh = parkedMesh(kind, paint, lit, line);
     this.place();
   }
+
+  /** 1 / mass. Nobody sits on a two-wheeler that was left there. */
+  get im(): number { return 1 / (this.spec.leans && !this.rig && !this.driver ? EMPTY[this.kind] ?? this.spec.mass : this.spec.mass); }
+  get ii(): number { return this.im / gyration(this.spec); }
 
   /** Forward speed, m/s. Setting it cancels any sliding. */
   get speed(): number { return forward(this); }
@@ -173,6 +177,7 @@ export class Fleet {
   nearest(x: number, z: number, within: number): Vehicle | null {
     let best: Vehicle | null = null, d = within;
     for (const v of this.near) {
+      if (v.fallen && v.kind !== 'bici' && v.kind !== 'moto') continue;
       const e = v.distance(x, z);
       if (e < d) { d = e; best = v; }
     }
@@ -184,6 +189,7 @@ export class Fleet {
     this.near = [];
     for (const v of this.all) {
       const d = Math.hypot(v.x - x, v.z - z);
+      if (v.fallen && v.driver) v.driver = null;
       v.mesh.visible = !v.rig && d < SHOW;
       const close = d < 38, glass = v.mesh.getObjectByName('glass');
       v.mesh.geometry = v.mesh.userData[close ? 'near' : 'far'];
@@ -199,6 +205,7 @@ export class Fleet {
     let px = x, pz = z;
     for (let pass = 0; pass < 2; pass++)
       for (const v of this.near) {
+        if (v.fallen) continue;
         const c = touchCircle(px, pz, r, v);
         if (c) { px += c.nx * c.depth; pz += c.nz * c.depth; }
       }
@@ -250,31 +257,42 @@ export class Fleet {
       if (!this.city.ready(me.x, me.z) || !this.city.inside(me.x, me.z)) { me.x = x; me.z = z; me.vx = me.vz = me.spin = 0; }
     }
     for (const v of this.awake) {
-      if (!this.all.has(v) || v === me) { this.awake.delete(v); continue; }
+      if (!this.all.has(v) || v === me || v.fallen) { this.awake.delete(v); continue; }
       if (v.driver && v.driver.stun <= 0) { this.awake.delete(v); continue; }
       stepVehicle(v, v.spec, PARKED, dt, undefined, { ...CALM, grip: this.air(0).grip });
       if (Math.hypot(v.vx, v.vz) < 0.05 && Math.abs(v.spin) < 0.05) { v.vx = v.vz = v.spin = 0; if (!v.driver) this.awake.delete(v); }
     }
-    const moving = this.near.filter((v) => v === me || v.driver || this.awake.has(v));
+    const moving = this.near.filter((v) => !v.fallen && (v === me || v.driver || this.awake.has(v)));
+    const free = (v: Vehicle) => v === me || this.awake.has(v) || !!v.driver?.astray, props = this.city.props;
     for (const v of moving) {
-      if (v === me || this.awake.has(v) || v.driver?.astray)
-        collideWalls(v, v.spec, (x, z, r) => this.city.collision.push(x, z, r), (c, j) => { if (v === me) felt += j * v.im; this.blow(v, c, j, 1); });
+      if (free(v))
+        collideWalls(v, v.spec, (x, z, r) => this.city.collision.push(x, z, r, !!props), (c, j) => { if (v === me) felt += j * v.im; this.blow(v, c, j, 1); });
       for (const o of this.near) {
-        if (o === v || (moving.includes(o) && o.id < v.id)) continue;
+        if (o === v || o.fallen || v.fallen || (moving.includes(o) && o.id < v.id)) continue;
         const c = touch(v, o);
         if (!c) continue;
+        // A two-wheeler on its stand falls over, and flies if the blow is strong.
+        const stand = props && [o, v].find((k) => k.spec.leans && !k.rig && !k.driver);
+        if (stand) {
+          const other = stand === o ? v : o, pace = Math.hypot(other.vx - stand.vx, other.vz - stand.vz);
+          if (pace > 4) this.blow(stand, c, Math.min(pace * 0.8, 14) / stand.im, stand === v ? 1 : -1);
+          props.topple(stand);
+          continue;
+        }
         const { impulse } = resolve(v, o, c);
         if (v === me || o === me) felt += impulse * (me as Vehicle).im;
         if (impulse) { this.blow(v, c, impulse, 1); this.blow(o, c, impulse, -1); } else if (o !== me) this.awake.add(o);
       }
     }
+    props?.step(dt, this.near, free, (v, c, j) => { if (v === me) felt += j * v.im; this.blow(v, c, j, 1); });
     this.onStep(this.near);
-    for (const v of moving) if (v !== me) v.place(this.city.height(v.x, v.z));
-    for (const v of this.awake) v.place(this.city.height(v.x, v.z));
+    for (const v of moving) if (v !== me && !v.fallen) v.place(this.city.height(v.x, v.z));
+    for (const v of this.awake) if (!v.fallen) v.place(this.city.height(v.x, v.z));
     return felt;
   }
 
   enter(v: Vehicle): Rig {
+    if (v.fallen) this.city.props.raise(v);
     v.driver = null;
     v.rig = new Rig(v.kind, v.paint, v.line);
     v.rig.crumple(v.damage.dents);

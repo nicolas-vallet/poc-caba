@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { Poly } from '../map/types';
 
+/** The mesh that came out of a builder, for those who change a part of it later. */
+export interface Slot { geometry: THREE.BufferGeometry | null; material: THREE.Material | null }
+
 /** Collects coloured triangles and turns them into one BufferGeometry. */
 export class MeshBuilder {
   readonly pos: number[] = [];
@@ -10,10 +13,15 @@ export class MeshBuilder {
   readonly wall: number[] = [];
   readonly seed: number[] = [];
   readonly surf: number[] = [];
+  readonly slot: Slot = { geometry: null, material: null };
   private s: [number, number, number] = [0.85, 0, 0];
   private c = new THREE.Color();
 
   get empty(): boolean { return this.pos.length === 0; }
+  /** Number of vertices so far. */
+  get size(): number { return this.pos.length / 3; }
+  /** What has been added since there were `from` vertices. */
+  since(from: number): { slot: Slot; from: number; count: number } { return { slot: this.slot, from, count: this.size - from }; }
 
   /** Roughness, metalness and EMIT code of what is added next. */
   mat(roughness = 0.85, metalness = 0, emit = 0): this {
@@ -146,6 +154,7 @@ export class MeshBuilder {
     set('aSurf', this.surf, 3);
     set('aWall', this.wall, 4);
     set('aSeed', this.seed, 1);
+    this.slot.geometry = g;
     return g;
   }
 }

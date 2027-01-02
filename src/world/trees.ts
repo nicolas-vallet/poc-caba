@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2 } from '../map/geo';
 import type { TileData } from '../map/types';
 import { materials } from './materials';
+import type { Copy } from './props';
+import { type Stuff, treeStuff } from './stuff';
 
 type Shape = 'broad' | 'palm' | 'cone';
 interface Species { shape: Shape; leaf: number[]; /** Crown diameter and height, as shares of the tree's height. */ wide: number; tall: number; bark: number }
@@ -173,7 +175,7 @@ function kit(): Record<Shape, Kit> {
 
 export interface Trees { near: THREE.Object3D[]; far: THREE.Object3D[] }
 
-export function buildTrees(d: TileData, ground: number, block: (x: number, z: number, r: number) => void): Trees {
+export function buildTrees(d: TileData, ground: number, block: (x: number, z: number, r: number, stuff: Stuff, copies: Copy[]) => void): Trees {
   const res: Trees = { near: [], far: [] };
   const all = kit(), list = d.t ?? [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
@@ -202,8 +204,9 @@ export function buildTrees(d: TileData, ground: number, block: (x: number, z: nu
       m.compose(p.set(px, cy, pz), q, s.set(wide, tall, wide));
       c.setHex(sp.leaf[Math.floor(r * 97) % sp.leaf.length]).offsetHSL((r2 - 0.5) * 0.025, 0, (r - 0.5) * 0.05).multiplyScalar(1.35);
       for (const o of [near, far]) { o.setMatrixAt(i, m); o.setColorAt(i, c); }
-      block(px, pz, Math.max(0.16, girth));
+      block(px, pz, Math.max(0.16, girth), treeStuff(girth, h, wide), [wood, pole, near, far].map((mesh) => ({ mesh, index: i })));
     });
+    for (const o of [pole, far]) o.userData.far = true;
     for (const o of [wood, pole, near, far]) { o.castShadow = o.receiveShadow = true; }
     res.near.push(near, wood);
     res.far.push(far, pole);

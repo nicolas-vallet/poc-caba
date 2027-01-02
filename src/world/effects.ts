@@ -3,7 +3,7 @@ import { world } from './materials';
 
 const MAX = 420, MARKS = 900;
 
-interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; tint: number; alpha: number; spark: boolean }
+interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; tint: number; alpha: number; spark: boolean; heavy: boolean }
 
 /** Smoke, dust, sparks, and the black marks of sliding tyres. */
 export class Effects {
@@ -39,7 +39,7 @@ export class Effects {
 
   private add(p: Partial<Puff> & { x: number; y: number; z: number }): void {
     if (this.puffs.length >= MAX) this.puffs.shift();
-    this.puffs.push({ vx: 0, vy: 0, vz: 0, age: 0, life: 1, size: 0.3, grow: 1, tint: 0.6, alpha: 0.4, spark: false, ...p });
+    this.puffs.push({ vx: 0, vy: 0, vz: 0, age: 0, life: 1, size: 0.3, grow: 1, tint: 0.6, alpha: 0.4, spark: false, heavy: false, ...p });
   }
 
   /** Metal against something hard. */
@@ -47,6 +47,13 @@ export class Effects {
     const r = () => Math.random() - 0.5;
     for (let i = 0; i < 6 + force * 3; i++) this.add({ x, y, z, vx: r() * 9, vy: 1 + Math.random() * 4, vz: r() * 9, life: 0.35 + Math.random() * 0.5, size: 0.05, grow: 0, alpha: 1, spark: true });
     for (let i = 0; i < 3 + force; i++) this.add({ x: x + r() * 0.6, y, z: z + r() * 0.6, vx: r() * 2, vy: 0.5, vz: r() * 2, life: 1 + Math.random(), size: 0.5, grow: 1.6, tint: 0.5, alpha: 0.3 });
+  }
+
+  /** Splinters of glass, wood or earth, and sparks from a cut cable. */
+  shatter(x: number, y: number, z: number, n: number, tint: number, sparks = 0): void {
+    const r = () => Math.random() - 0.5;
+    for (let i = 0; i < n; i++) this.add({ x: x + r() * 0.5, y: y + r() * 0.5, z: z + r() * 0.5, vx: r() * 6, vy: 1 + Math.random() * 3, vz: r() * 6, life: 0.8 + Math.random() * 0.8, size: 0.05 + Math.random() * 0.06, grow: 0, tint, alpha: 1, heavy: true });
+    for (let i = 0; i < sparks; i++) this.add({ x, y, z, vx: r() * 7, vy: 1 + Math.random() * 5, vz: r() * 7, life: 0.4 + Math.random() * 0.7, size: 0.05, grow: 0, alpha: 1, spark: true });
   }
 
   /** Steam from a damaged radiator, black smoke from a wreck. */
@@ -74,8 +81,8 @@ export class Effects {
     const p = this.cloud.geometry.attributes.position as THREE.BufferAttribute, k = this.cloud.geometry.attributes.aLook as THREE.BufferAttribute;
     this.puffs = this.puffs.filter((o) => (o.age += dt) < o.life);
     this.puffs.forEach((o, i) => {
-      if (o.spark) o.vy -= 9.8 * dt;
-      if (!o.spark) { const k = Math.min(1, dt * 1.2); o.vx += (this.wind.x * 0.5 - o.vx) * k; o.vz += (this.wind.z * 0.5 - o.vz) * k; }
+      if (o.spark || o.heavy) o.vy -= 9.8 * dt;
+      if (!o.spark && !o.heavy) { const k = Math.min(1, dt * 1.2); o.vx += (this.wind.x * 0.5 - o.vx) * k; o.vz += (this.wind.z * 0.5 - o.vz) * k; }
       o.x += o.vx * dt;
       o.y = Math.max(0.02, o.y + o.vy * dt);
       o.z += o.vz * dt;

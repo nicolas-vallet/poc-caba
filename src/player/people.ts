@@ -206,6 +206,21 @@ export class People {
         }
   }
 
+  /** Something that flies about hits people: new speed and strength of the blow, or null. */
+  struck: (x: number, z: number, r: number, vx: number, vz: number) => { vx: number; vz: number; speed: number } | null = () => null;
+
+  /** Call at every step of physics while something moves. */
+  dodge(): void {
+    for (const list of this.walkers)
+      for (const w of list) {
+        const up = w.down <= 0, k = this.struck(w.x, w.z, up ? 0.28 : 0.4, up ? Math.cos(w.heading) * w.speed : w.push[0], up ? Math.sin(w.heading) * w.speed : w.push[1]);
+        if (!k) continue;
+        if (!up) w.push = [k.vx, k.vz];
+        else if (k.speed > 1.5) { w.down = FALL + Math.min(3, k.speed * 0.3); w.push = [k.vx, k.vz]; w.heading = Math.atan2(-k.vz, -k.vx); this.onHit(w.x, w.z, k.speed); }
+        else w.flee = 0.35;
+      }
+  }
+
   onHit: (x: number, z: number, speed: number) => void = () => {};
 
   /** The player walks into people: both give way, and whoever is run into staggers. */

@@ -1,7 +1,9 @@
 const CELL = 8;
 
-interface Edge { ax: number; az: number; bx: number; bz: number; h: number }
-interface Post { x: number; z: number; r: number }
+/** `soft`: belongs to something a vehicle can move or break (see props.ts). */
+interface Edge { ax: number; az: number; bx: number; bz: number; h: number; soft?: boolean }
+interface Post { x: number; z: number; r: number; soft?: boolean }
+export type Obstruction = Edge | Post;
 interface Cell { edges: Edge[]; posts: Post[] }
 
 /** Solid walls and posts, seen from above. Registered and dropped tile by tile. */
@@ -13,7 +15,7 @@ export class CollisionWorld {
     return (cx + 32768) * 65536 + (cz + 32768);
   }
 
-  private add(owner: string, x0: number, z0: number, x1: number, z1: number, item: Edge | Post): void {
+  private add(owner: string, x0: number, z0: number, x1: number, z1: number, item: Obstruction): Obstruction {
     let list = this.owned.get(owner);
     if (!list) this.owned.set(owner, (list = []));
     for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++)
@@ -25,6 +27,7 @@ export class CollisionWorld {
         else cell.edges.push(item);
         list.push({ cell, item });
       }
+    return item;
   }
 
   addRing(owner: string, ring: ArrayLike<number>, h: number): void {
@@ -36,12 +39,24 @@ export class CollisionWorld {
   }
 
   /** Low wall or railing between two points. */
-  addWall(owner: string, ax: number, az: number, bx: number, bz: number, h: number): void {
-    this.add(owner, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), { ax, az, bx, bz, h });
+  addWall(owner: string, ax: number, az: number, bx: number, bz: number, h: number, soft = false): Obstruction {
+    return this.add(owner, Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), { ax, az, bx, bz, h, soft });
   }
 
-  addPost(owner: string, x: number, z: number, r: number): void {
-    this.add(owner, x - r, z - r, x + r, z + r, { x, z, r });
+  addPost(owner: string, x: number, z: number, r: number, soft = false): Obstruction {
+    return this.add(owner, x - r, z - r, x + r, z + r, { x, z, r, soft });
+  }
+
+  /** What these belonged to has been knocked away. */
+  cut(items: readonly Obstruction[]): void {
+    for (const [owner, list] of this.owned) {
+      if (!list.some((o) => items.includes(o.item))) continue;
+      this.owned.set(owner, list.filter(({ cell, item }) => {
+        if (!items.includes(item)) return true;
+        if ('r' in item) cell.posts.splice(cell.posts.indexOf(item), 1); else cell.edges.splice(cell.edges.indexOf(item), 1);
+        return false;
+      }));
+    }
   }
 
   remove(owner: string): void {
@@ -52,8 +67,8 @@ export class CollisionWorld {
     this.owned.delete(owner);
   }
 
-  /** How far to move a circle so that it no longer overlaps anything, or null. */
-  push(x: number, z: number, r: number): [number, number] | null {
+  /** How far to move a circle so that it no longer overlaps anything, or null. `hard`: only what no vehicle can move. */
+  push(x: number, z: number, r: number, hard = false): [number, number] | null {
     let px = x, pz = z, hit = false;
     for (let pass = 0; pass < 3; pass++) {
       let moved = false;
@@ -69,11 +84,12 @@ export class CollisionWorld {
             moved = hit = true;
           };
           for (const e of cell.edges) {
+            if (hard && e.soft) continue;
             const ux = e.bx - e.ax, uz = e.bz - e.az;
             const t = Math.min(1, Math.max(0, ((px - e.ax) * ux + (pz - e.az) * uz) / (ux * ux + uz * uz || 1)));
             out(e.ax + ux * t, e.az + uz * t, r);
           }
-          for (const p of cell.posts) out(p.x, p.z, r + p.r);
+          for (const p of cell.posts) if (!hard || !p.soft) out(p.x, p.z, r + p.r);
         }
       if (!moved) break;
     }

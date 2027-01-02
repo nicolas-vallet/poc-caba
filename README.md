@@ -83,6 +83,7 @@ La qualité d'image commence à « haute » et baisse d'elle-même si la machine
 | Contour des bâtiments absents des sources | **Inventé** pour 2 083 bâtiments (`syn: 1`), sur des parcelles réelles |
 | Lampadaires | Position **inventée** ; lumière blanche, comme les LED de la Ville |
 | Modèles de véhicules | **Inventés**, sans marque ; cotes et masses plausibles |
+| Masse et résistance du mobilier, des arbres et des clôtures | Ordres de grandeur **estimés** par type d'objet (`src/world/stuff.ts`), pas des mesures faites à Almagro |
 | Autres véhicules et passants | **Inventés** ; ils suivent les vrais sens uniques et les feux cartographiés, dont les durées sont inventées |
 | Clients de taxi | **Inventés** ; destinations réelles (carrefours, stations de subte, grands lieux du quartier), tarif officiel |
 | Textures, dessin des façades, vitrines, balcons | **Inventés** (générés par le jeu, pas de photos) |
@@ -106,6 +107,8 @@ src/vehicles/             caractéristiques, physique, modèles, dégâts, livr�
 src/taxi/                 tarif officiel, courses, taximètre à l'écran
 src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```
+
+Le mobilier percuté suit une vraie mécanique (`src/world/rigid.ts` pour les solides, `src/world/props.ts` pour les chocs). Ce qui est posé glisse, bascule et se vide. Ce qui est fixé tient tant que l'énergie du choc reste sous la résistance de sa fixation, puis s'arrache en absorbant cette énergie. Le véhicule et les passants reçoivent exactement l'impulsion inverse : c'est elle qui fait les dégâts. Seuls les bâtiments, les bouches de subte, leurs ascenseurs, la fontaine, le grand mât et le point vert ne bougent jamais. Une tuile quittée puis rechargée retrouve son état d'origine.
 
 Aucune image n'est téléchargée : les textures (2048 × 2048) sont calculées par la carte graphique au démarrage (`src/world/forge.ts`). Tout l'éclairage public est peint dans une seule texture vue de dessus (`src/world/lamps.ts`), que chaque matière lit. Une seconde vue de dessus (`src/world/streetMap.ts`) donne au sol la place des trottoirs et la hauteur des maisons, pour placer les flaques et leurs reflets.
 
