@@ -11,7 +11,7 @@ const read = (f: string) => JSON.parse(readFileSync(`public/map/almagro/${f}`, '
 const list: Service[] = read('services.json'), net = new RoadNetwork(read('roads.json'));
 const shop: Service = { kind: 'garage', name: 'Taller', address: '', x: 0, z: 0 }, bank: Service = { kind: 'bank', name: 'Banco', address: '', x: 50, z: 0 };
 const purse = (cash: number, kept = 0) => { const p = new Progress(null); p.cash = cash; p.bank = kept; return p; };
-const wreck = () => { const v = new Vehicle('auto', 0, 2, 0, 0); v.damage.hit(SPECS.auto, 2, 0.5, -1, 0, 9); return v; };
+const wreck = () => { const v = new Vehicle('auto', 0, 2, 0, 0); for (let n = 0; n < 3; n++) v.damage.hit(SPECS.auto, 2, 0.5, -1, 0, 9); return v; };
 
 describe('the banks and workshops of Almagro', () => {
   it('stand on the street of their address: workshops at the kerb, banks on the pavement', () => {

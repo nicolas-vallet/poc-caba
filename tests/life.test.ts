@@ -197,6 +197,17 @@ describe('nothing can be driven through', () => {
     expect(b.me.speed).toBeGreaterThan(8);
     expect(bike.x).toBeGreaterThan(b.me.x + b.me.spec.length / 2 - 0.1);
   });
+  it('takes many crashes at 50 km/h before the engine dies', () => {
+    const { fleet, walls, me } = ride('auto', 0);
+    walls.addRing('w', [10, -5, 11, -5, 11, 5, 10, 5], 6);
+    fleet.update(0, 0);
+    let n = 0;
+    for (; me.damage.health > 0 && n < 50; n++) {
+      Object.assign(me, { x: 0, z: 0, heading: 0, vx: 50 / 3.6, vz: 0, spin: 0 });
+      for (let k = 0; k < 120; k++) fleet.simulate({ throttle: 0, steer: 0, handbrake: false }, S);
+    }
+    expect(n).toBeGreaterThanOrEqual(4);
+  });
   it('throws pedestrians instead of passing through them', () => {
     const { graph } = city(), [x, z] = index.spawn, people = new People(graph, dice(5));
     for (let n = 0; n < 30; n++) people.update(DT, x, z, null, []);
