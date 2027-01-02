@@ -42,11 +42,11 @@ export class TaxiView {
     if (!j.taxi) return;
     $('fare').textContent = m ? pesos(m.total) : j.on ? 'LIBRE' : 'FUERA DE SERVICIO';
     $('fare').className = m || !j.on ? '' : 'free';
-    $('fichas').textContent = m ? `${m.fichas} fichas, tarif de ${night ? 'nuit' : 'jour'}` : j.on ? (j.stage === 'boarding' ? 'Le client monte' : 'Arrêtez-vous près d\'un client qui lève le bras') : 'L : reprendre le service';
+    $('fichas').textContent = m ? `${m.fichas} fichas, ${night ? 'nuit' : 'jour'}` : j.on ? (j.stage === 'boarding' ? 'Le client monte' : 'Arrêtez-vous près d\'un client qui lève le bras') : 'R : reprendre le service';
     $('dest').textContent = j.trip ? `${j.trip.name}, ${j.left >= 1000 ? `${(j.left / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(j.left / 10) * 10} m`}` : '';
     $('mood').hidden = !j.trip;
     ($('mood') as HTMLMeterElement).value = j.mood;
-    $('cash').textContent = `En poche ${pesos(j.cash)}, ${j.rides} course${j.rides > 1 ? 's' : ''}`;
+    $('cash').textContent = j.trip ? '' : `En poche ${pesos(j.cash)}, ${j.rides} course${j.rides > 1 ? 's' : ''}`;
   }
 
   overlay(): Overlay | undefined {

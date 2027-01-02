@@ -25,11 +25,13 @@ import { Blood, Rescue } from './player/rescue';
 import { Figure, Player, RADIUS } from './player/player';
 import { Seat } from './player/seat';
 import { Progress } from './save';
-import { bill, Services } from './services';
+import { bill, coatPrice, Services } from './services';
 import { isNight } from './taxi/fare';
 import { pesos } from './taxi/fare';
 import { TaxiJob } from './taxi/job';
 import { TaxiView } from './taxi/view';
+import { Confirm } from './ui/confirm';
+import { Gps } from './ui/gps';
 import { CityMap } from './ui/map';
 import { Menu } from './ui/menu';
 import { ServiceView } from './ui/services';
@@ -40,6 +42,7 @@ import { touchCircle } from './vehicles/physics';
 import { along, progress, StreetGraph } from './vehicles/graph';
 import { Horns } from './vehicles/horn';
 import { Ambulances } from './vehicles/ambulances';
+import { COATS, paintable } from './vehicles/coats';
 import { Cyclists } from './vehicles/cyclists';
 import { Traffic } from './vehicles/traffic';
 import { City } from './world/city';
@@ -206,11 +209,19 @@ async function start(): Promise<void> {
     saved.save();
     say(`${at.name} : réparé pour ${pesos(price)}. En poche ${pesos(saved.cash)}, à la banque ${pesos(saved.bank)}`, performance.now(), 7000);
   };
+  services.onPainted = (v, at, price, coat) => {
+    fleet.repaint(v, coat);
+    if (v === riding) { if (v.spec.leans) v.rig!.seat(rider.group); job.reseat(); }
+    saved.save();
+    const less = law.disguise(v);
+    say(`${at.name} : repeint en ${COATS[coat].name} pour ${pesos(price)}.${less ? (law.level ? ' L\'alerte baisse d\'un niveau.' : ' La police ne vous cherche plus.') : ''}`, performance.now(), 7000);
+  };
   const errand = new MissionView(missions);
   const menu = new Menu(saved, missions);
   const job = new TaxiJob(graph, city.net, people, () => fleet.all, (x, z) => city.inside(x, z), Math.random, saved);
   job.onPaid = () => saved.save();
   const taxi = new TaxiView(job);
+  const gps = new Gps(graph), confirm = new Confirm();
   const player = new Player();
   const rider = new Figure();
   const input = new Input(canvas);
@@ -254,7 +265,6 @@ async function start(): Promise<void> {
   let riding: Vehicle | null = null;
   let seat: Seat | null = null;
   let waiting: BusStop | null = null, waitedAt = 0, getOff = false, offer: Vehicle | null = null;
-  let quitAt = 0;
   let playing = false, planOpen = false, pedals = 0, shake = 0, note = '', noteUntil = 0, faint = 0;
   const say = (t: string, now = performance.now(), ms = 2500) => { note = t; noteUntil = now + ms; };
 
@@ -374,25 +384,58 @@ async function start(): Promise<void> {
   };
   const blazes = () => ({ fires: brigade.alarms, engines: brigade.engines.map((e) => e.v) });
   /** What the maps show on top: the mission, or the taxi and those who have work to give. */
-  const marks = () => (missions.busy ? errand.overlay() : { ...(taxi.overlay() ?? { way: [], goal: null, dots: [] }), jobs: errand.overlay().jobs });
+  const marks = () => ({ gps: gps.goal && { way: gps.way, goal: gps.goal }, ...(missions.busy ? errand.overlay() : { ...(taxi.overlay() ?? { way: [], goal: null, dots: [] }), jobs: errand.overlay().jobs }) });
+  /** The place just clicked on the plan, on its street. */
+  let pin: { x: number; z: number; name: string } | null = null;
+  const drawPlan = () => {
+    const at = riding ?? player;
+    map.drawFull(at.x, at.z, at.heading, network.stops, { ...marks(), pin }, blazes());
+  };
+  /** What can be done with that place, or with the way already shown. */
+  const showRoute = (outside = false) => {
+    const fixed = seat?.vehicle.kind === 'taxi', busy = job.busy ? 'une course' : missions.busy ? 'une mission' : '';
+    $('route').hidden = fixed || (!pin && !gps.goal && !outside);
+    $('route-name').textContent = outside ? 'Hors de la zone jouable' : pin ? pin.name : gps.goal ? `GPS : ${gps.goal.name}` : '';
+    $('route-note').textContent = pin && busy ? `Pas de téléportation pendant ${busy}` : '';
+    $('route-gps').hidden = !pin;
+    $('route-jump').hidden = !pin || !!busy || !!seat;
+    $('route-clear').hidden = !gps.goal;
+  };
+  const choose = (what: 'gps' | 'jump' | 'clear') => {
+    if ($(`route-${what}`).hidden || $('route').hidden) return;
+    (document.activeElement as HTMLElement | null)?.blur();
+    const p = pin;
+    if (what === 'clear') { gps.clear(); showRoute(); drawPlan(); return; }
+    if (!p) return;
+    if (what === 'jump') { if (travel(p.x, p.z)) togglePlan(false); return; }
+    if (!gps.set(p.x, p.z, p.name)) { $('route-note').textContent = 'Aucune rue praticable à proximité'; return; }
+    togglePlan(false);
+    say(`Itinéraire vers ${p.name}`, performance.now(), 4000);
+  };
+  for (const what of ['gps', 'jump', 'clear'] as const) $(`route-${what}`).addEventListener('click', () => choose(what));
   const togglePlan = (open: boolean) => {
     planOpen = open;
+    pin = null;
     $('plan').hidden = !open;
     if (open) {
       document.exitPointerLock?.();
-      const at = riding ?? player;
-      $('order').textContent = seat?.vehicle.kind === 'taxi' ? 'Où allons-nous ? Cliquez sur votre destination.' : seat ? 'Vous êtes dans le colectivo.' : job.busy ? `Course en cours : ${job.trip!.name}.` : missions.busy ? `Mission en cours : ${missions.active!.title}.` : 'Cliquez sur un endroit pour vous y rendre.';
-      map.drawFull(at.x, at.z, at.heading, network.stops, marks(), blazes());
+      $('order').textContent = seat?.vehicle.kind === 'taxi' ? 'Où allons-nous ? Cliquez sur votre destination.' : seat ? 'Vous êtes dans le colectivo. Cliquez sur un endroit pour régler le GPS.' : job.busy ? `Course en cours : ${job.trip!.name}. Cliquez sur un endroit pour régler le GPS.` : missions.busy ? `Mission en cours : ${missions.active!.title}. Cliquez sur un endroit pour régler le GPS.` : 'Cliquez sur un endroit : itinéraire GPS ou téléportation.';
+      showRoute();
+      drawPlan();
     }
   };
   $('full').addEventListener('click', (e) => {
     const p = map.pick(e);
-    if (seat) {
-      if (seat.vehicle.kind !== 'taxi') return togglePlan(false);
+    if (seat?.vehicle.kind === 'taxi') {
       if (!traffic.hire(seat.vehicle, p.x, p.z)) return;
       say(`En route vers ${city.net.address(p.x, p.z)}`, performance.now(), 5000);
       togglePlan(false);
-    } else if (job.busy || missions.busy || travel(p.x, p.z)) togglePlan(false); // no shortcut at work
+      return;
+    }
+    const hit = city.net.nearest(p.x, p.z, (r) => r.cls !== 'service');
+    pin = hit && city.inside(hit.x, hit.z) ? { x: hit.x, z: hit.z, name: city.net.address(hit.x, hit.z) } : null;
+    showRoute(!pin);
+    drawPlan();
   });
   const self = (): Me => ({ x: (riding ?? player).x, z: (riding ?? player).z, vehicle: riding, driving: !!riding && !seat, up: player.health > 0, uses: input.held('KeyE') && !planOpen });
   const decide = (yes: boolean) => { if (player.health > 0) missions.answer(yes); };
@@ -404,6 +447,15 @@ async function start(): Promise<void> {
     menu.show(open);
   };
   menu.onClose = () => toggleMenu(false);
+  menu.onGiveUp = () => confirm.ask({
+    text: `Abandonner la mission « ${missions.active?.title} » ? Elle sera à reprendre depuis le début.`, keep: 'Continuer la mission', quit: 'Abandonner',
+    valid: () => menu.open && missions.busy, onQuit: () => { missions.quit(); toggleMenu(false); },
+  });
+  /** A client is on board: asks before doing what would end the ride. */
+  const endRide = (then: () => void) => confirm.ask({
+    text: `Abandonner la course vers ${job.trip!.name} ? Le client descendra sans payer.`, keep: 'Continuer la course', quit: 'Abandonner la course',
+    valid: () => job.stage === 'ride' && !planOpen, onQuit: then,
+  });
   menu.locked = () => missions.busy || job.busy;
 
   // Measure of the frame rate: same place, hour and weather each time.
@@ -583,7 +635,7 @@ async function start(): Promise<void> {
     if (riding) leave();
     player.health = 1;
     player.down = 0;
-    services.counter = null;
+    services.counter = services.booth = null;
     const lost = saved.lose();
     saved.save();
     const at = riding ?? player, h = ambulances.closest(at.x, at.z);
@@ -606,6 +658,12 @@ async function start(): Promise<void> {
 
     if (playing && !bench && !menu.open && input.hit('KeyM')) togglePlan(!planOpen);
     if (playing && !bench && (menu.open || !planOpen) && input.hit('KeyP')) toggleMenu(!menu.open);
+    confirm.update((c) => input.hit(c));
+    if (planOpen && !menu.open) {
+      if (input.hit('Digit1') || input.hit('Numpad1')) choose('gps');
+      else if (input.hit('Digit2') || input.hit('Numpad2')) choose('jump');
+      else if (input.hit('Digit3') || input.hit('Numpad3')) choose('clear');
+    }
     if (offer) {
       if (input.hit('Digit1') || input.hit('Numpad1')) answer(true);
       else if (input.hit('Digit2') || input.hit('Numpad2')) answer(false);
@@ -616,6 +674,7 @@ async function start(): Promise<void> {
       if (input.hit('KeyE') && !offer) {
         const s = missions.near || missions.talking ? null : services.near(at.x, at.z, !!riding && !seat);
         if (services.counter) counter.open(null);
+        else if (services.booth) counter.show(null);
         else if (!s || seat || services.job) missions.next(self());
         else if (s.kind === 'bank') counter.open(s);
         else {
@@ -624,17 +683,27 @@ async function start(): Promise<void> {
             : no === 'poor' ? `Il faut ${pesos(bill(riding!))} : vous avez ${pesos(saved.cash)} en poche et ${pesos(saved.bank)} à la banque` : `${s.name} : réparation en cours`, now, no ? 4000 : 2500);
         }
       }
+      if (input.hit('KeyN') && riding && !seat && !services.job && !missions.talking && !missions.asks && missions.phase !== 'failed') {
+        const s = services.near(at.x, at.z, true), no = s && services.refuses(riding);
+        if (services.booth) counter.show(null);
+        else if (no) say(no === 'never' ? 'Un taxi ou un colectivo garde les couleurs de son métier' : no === 'fire' ? 'Le véhicule est en feu : pas question de le rentrer' : no === 'burnt' ? 'La tôle a brûlé : faites d\'abord réparer' : 'Arrêtez-vous pour faire repeindre', now, 4000);
+        else if (s) counter.show({ v: riding, at: s }, law.disguisable);
+      }
+      if (services.booth) {
+        COATS.forEach((_, i) => { if (input.hit(`Digit${i + 1}`) || input.hit(`Numpad${i + 1}`)) counter.spray(i); });
+        if (input.hit('Escape')) counter.show(null);
+      }
       if (services.counter) {
         if (input.hit('Digit1') || input.hit('Numpad1')) counter.choose(1);
         else if (input.hit('Digit2') || input.hit('Numpad2')) counter.choose(2);
         else if (input.hit('Digit3') || input.hit('Numpad3')) counter.choose(3);
         else if (input.hit('Escape')) counter.open(null);
       }
-      if (input.hit('KeyN') && riding && !seat) { lamps = !lampsOn(); say(lamps ? 'Phares allumés' : 'Phares éteints', now); }
+      if (input.hit('KeyL') && riding && !seat) { lamps = !lampsOn(); say(lamps ? 'Phares allumés' : 'Phares éteints', now); }
       if (missions.asks || missions.phase === 'failed') { if (input.hit('Digit1') || input.hit('Numpad1')) decide(true); else if (input.hit('Digit2') || input.hit('Numpad2')) decide(false); }
       if (missions.busy && (input.hit('KeyT') || input.hit('KeyC'))) say('Pas pendant une mission', now);
       if (input.hit('KeyT')) sky.hour += 2;
-      if (input.hit('KeyL') && job.taxi) job.toggle();
+      if (input.hit('KeyR') && job.taxi) { if (job.stage === 'ride') endRide(() => job.toggle()); else job.toggle(); }
       if (input.hit('KeyC')) {
         weather.cycle();
         say(`Météo : ${weather.label.toLowerCase()}`, now);
@@ -645,7 +714,7 @@ async function start(): Promise<void> {
         say(`Qualité d'image : ${picture.quality}`, now);
       }
       if ((riding?.kind === 'ambulancia' || riding?.kind === 'autobomba') && !seat && input.hit('KeyB')) riding.siren = !riding.siren;
-      if (!missions.talking && !services.job && !services.counter && input.hit('KeyF') && player.down <= 0) {
+      if (!missions.talking && !services.job && !services.counter && !services.booth && input.hit('KeyF') && player.down <= 0) {
         if (!riding) {
           const bus2 = openBus(), v = bus2 ?? fleet.nearest(player.x, player.z, 2.4);
           if (bus2) board(bus2);
@@ -657,8 +726,7 @@ async function start(): Promise<void> {
           if (bus2 && !bus2.open) { getOff = true; say('Arrêt demandé', now); }
           else if (Math.abs(riding.speed) < 1.5) leave();
           else if (seat.vehicle.driver) { seat.vehicle.driver.hold = true; getOff = true; say('Le taxi s\'arrête', now); }
-        } else if (job.busy && now > quitAt) { quitAt = now + 4000; say('Un client est à bord : F encore pour abandonner la course', now, 4000); }
-        else if (Math.abs(riding.speed) < 4) { quitAt = 0; leave(); }
+        } else if (Math.abs(riding.speed) < 4) { if (job.stage === 'ride') endRide(() => { if (Math.abs(riding?.speed ?? 0) < 4) leave(); else say('Ralentissez pour descendre'); }); else leave(); }
         else say('Ralentissez pour descendre', now);
       }
       if (input.hit('KeyV')) toggleView();
@@ -667,14 +735,14 @@ async function start(): Promise<void> {
       else if (first && !seat) eyes.look(look.dx, look.dy, look.wheel, riding ? null : (a) => { chase.yaw += a; });
       else chase.look(look.dx, look.dy, look.wheel);
       if (inside() && !riding) player.facing = chase.yaw;
-      const still = missions.talking || !!services.job || !!services.counter; // one listens standing
+      const still = missions.talking || !!services.job || !!services.counter || !!services.booth; // one listens standing
       const fwd = still ? 0 : input.axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
       const side = still ? 0 : input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
       const jump = input.hit('Space') && !still;
       const c = Math.cos(chase.yaw), s = Math.sin(chase.yaw), n = Math.hypot(fwd, side) || 1;
       acc = Math.min(acc + dt, 0.1);
       for (let k = 0; acc >= STEP; acc -= STEP, k++) {
-        fleet.simulate(riding && !seat ? { throttle: fwd, steer: side, handbrake: input.held('Space') || !!services.job } : null, STEP);
+        fleet.simulate(riding && !seat ? { throttle: fwd, steer: side, handbrake: input.held('Space') || !!services.job || !!services.booth } : null, STEP);
         if (!riding) player.step({ x: (c * fwd - s * side) / n, z: (s * fwd + c * side) / n }, input.held('ShiftLeft', 'ShiftRight'), jump && k === 0, ground, STEP);
       }
       if (!seat && !city.inside(at.x + Math.cos(at.heading) * 6, at.z + Math.sin(at.heading) * 6)) say('Limite de la zone : la suite de la ville viendra plus tard', now);
@@ -736,6 +804,7 @@ async function start(): Promise<void> {
       life.update(dt, at.x, at.z, people.everybody(), riding ? null : player, fleet.close);
       job.update(dt, sky.hour);
       if (playing && !bench) { missions.update(dt, self()); services.update(dt, at.x, at.z); }
+      if (playing && !bench && gps.update(dt, at, !!riding)) say('GPS : vous êtes arrivé', now, 4000);
     }
 
     furnish();
@@ -788,6 +857,11 @@ async function start(): Promise<void> {
       $('weather').textContent = `${weather.label}, ${Math.round(weather.temperature(sky.hour))} °C`;
       $('wind').textContent = `Vent ${weather.origin} ${Math.round(weather.wind * 3.6)} km/h`;
       $('ride').hidden = !riding;
+      $('gps').hidden = !gps.goal;
+      if (gps.goal) {
+        $('gps-left').textContent = `GPS : ${gps.left >= 1000 ? `${(gps.left / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(gps.left / 10) * 10} m`}${gps.way.length ? '' : ' à vol d\'oiseau'}`;
+        $('gps-name').textContent = gps.goal.name;
+      }
       taxi.hud(isNight(sky.hour));
       errand.hud(at.x, at.z);
       watch.hud();
@@ -804,8 +878,8 @@ async function start(): Promise<void> {
       const close = riding ? null : fleet.nearest(player.x, player.z, 2.4), bus2 = riding ? null : openBus();
       const coming = waiting && !riding && traffic.cars.filter((v) => v.driver?.bus?.route.calls.some((c, i) => c.stop === waiting && i >= v.driver!.bus!.call))
         .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
-      const stop = seat || services.job ? null : services.near(at.x, at.z, !!riding), cost = stop && riding ? bill(riding) : 0;
-      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? (stop ? (cost ? `E : faire réparer chez ${stop.name}, ${pesos(cost)}` : `${stop.name} : rien à réparer`) : '') : offer || missions.talking || services.counter ? '' : missions.act ?? (missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : stop ? `E : ${stop.name}, déposer ou retirer de l'argent` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
+      const stop = seat || services.job || services.booth ? null : services.near(at.x, at.z, !!riding), cost = stop && riding ? bill(riding) : 0;
+      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? (stop ? `${stop.name}. ${cost ? `E : réparer, ${pesos(cost)}` : 'Rien à réparer'}${paintable(riding.kind) && !riding.burnt ? `. N : repeindre, ${pesos(coatPrice(riding))}${law.disguisable ? ' (l\'alerte baissera)' : ''}` : ''}` : '') : offer || missions.talking || services.counter ? '' : missions.act ?? (missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : stop ? `E : ${stop.name}, déposer ou retirer de l'argent` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
         : waiting ? `Arrêt ${waiting.name}, lignes ${waiting.lines.join(', ')}${coming ? `. Le ${coming.line} est à ${Math.round(Math.hypot(coming.x - at.x, coming.z - at.z))} m` : ''}` : '');
       const play = $<HTMLButtonElement>('play');
       if (play.disabled && city.ready(at.x, at.z, 120)) {
@@ -846,7 +920,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, life, camera, player, board, get seat() { return seat; }, job, missions, law, rescue, blood, saved, menu, services, counter, horns, sky, chase, eyes, rear, toggleView, get interior() { return interior; }, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, life, camera, player, board, get seat() { return seat; }, job, missions, law, rescue, blood, saved, menu, gps, confirm, services, counter, horns, sky, chase, eyes, rear, toggleView, get interior() { return interior; }, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

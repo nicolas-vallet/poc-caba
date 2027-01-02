@@ -9,13 +9,15 @@ export class Menu {
   open = false;
   onClose: () => void = () => {};
   onBench: () => void = () => {};
+  /** The player wants to drop the mission under way. */
+  onGiveUp: () => void = () => {};
   /** A saved game may not replace the progress in the middle of a job. */
   locked: () => boolean = () => false;
 
   constructor(private progress: Progress, private missions: Missions) {
     const text = $<HTMLTextAreaElement>('save-text');
     $('menu-close').addEventListener('click', () => this.onClose());
-    $('give-up').addEventListener('click', () => { missions.quit(); this.onClose(); });
+    $('give-up').addEventListener('click', () => this.onGiveUp());
     $('save-copy').addEventListener('click', () => void this.copy(text, 'save-note', 'Sauvegarde copiée.'));
     $('save-file').addEventListener('click', () => {
       const a = document.createElement('a');
