@@ -20,7 +20,7 @@ export interface PlaceSpec {
   on?: 'kerb' | 'pavement';
 }
 
-export interface CastSpec { name: string; at: string; woman?: boolean; /** Colours of top, bottom, skin, hair. */ look: string[] }
+export interface CastSpec { name: string; at: string; woman?: boolean; /** Colours of top, bottom, skin, hair. */ look: string[]; /** Comes out of a vehicle during the mission; not there before. */ later?: boolean }
 export interface VehicleSpecIn { kind: VehicleKind; paint: number; at: string }
 
 /** `save`: after a failure, the mission can start again from this step. */
@@ -28,7 +28,26 @@ export type Step = { text: string; save?: boolean } & (
   | { type: 'board'; vehicle: string }
   | { type: 'drive'; vehicle: string; to: string; radius: number; /** Seconds allowed. */ limit?: number; /** Words on the phone when so many metres are left. */ calls?: { left: number; line: Line }[] }
   | { type: 'talk'; with: string; lines: Line[] }
+  /** A conversation on the phone, wherever the player is. */
+  | { type: 'phone'; lines: Line[] }
+  | Tail
 );
+
+/** Follow a vehicle without being noticed, then watch from a distance where it stops. */
+export interface Tail {
+  type: 'tail';
+  vehicle: string;
+  target: string;
+  to: string;
+  /** Closer than this the driver gets suspicious; further than that, for too long, and he is gone. Metres. */
+  near: number;
+  far: number;
+  /** Gets out of the vehicle when it arrives. */
+  driver?: string;
+  /** What to do once it has stopped. */
+  watch: string;
+  calls?: { left: number; line: Line }[];
+}
 
 export interface Mission {
   id: string;
@@ -90,11 +109,18 @@ export function check(m: Mission, graph: StreetGraph, net: RoadNetwork, inside: 
   m.steps.forEach((s, i) => {
     const by = `step ${i + 1}`;
     if (s.type === 'talk') { known('cast', s.with, by); s.lines.forEach((l) => say(l, by)); return; }
+    if (s.type === 'phone') { s.lines.forEach((l) => say(l, by)); return; }
     known('vehicles', s.vehicle, by);
-    if (s.type !== 'drive') return;
+    if (s.type === 'board') return;
     known('places', s.to, by);
     s.calls?.forEach((c) => say(c.line, by));
-    const from = spots[m.vehicles[s.vehicle]?.at], to = spots[s.to];
+    const goes = s.type === 'tail' ? s.target : s.vehicle;
+    if (s.type === 'tail') {
+      known('vehicles', s.target, by);
+      if (s.driver) { known('cast', s.driver, by); if (!m.cast[s.driver]?.later) bad.push(`${by}: "${s.driver}" is already in the street`); }
+      if (!(s.near > 8 && s.far > s.near + 40)) bad.push(`${by}: no room between too close and too far`);
+    }
+    const from = spots[m.vehicles[goes]?.at], to = spots[s.to];
     if (from && to && !graph.route(from, to)) bad.push(`${by}: no way by car to "${s.to}"`);
   });
   return bad;

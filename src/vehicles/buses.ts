@@ -31,7 +31,7 @@ export class BusNetwork {
       const edges: Edge[] = [];
       for (let i = 2; i < nodes.length; i += 2) {
         const from = graph.at(nodes[i - 2], nodes[i - 1]), to = graph.at(nodes[i], nodes[i + 1]);
-        const e = from === undefined ? undefined : graph.nodes[from].out.find((o) => o.to === to && o.drivable);
+        const e = from === undefined ? undefined : graph.nodes[from].out.find((o) => o.to === to && (o.drivable || o.busway));
         if (!e) { edges.length = 0; break; }
         edges.push(e);
       }

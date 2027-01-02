@@ -4,6 +4,8 @@ import { type Surface, type SurfaceName, forge, METRES } from './forge';
 /** What an `aSurf.z` code makes a surface emit; colours are updated every frame. */
 export const EMIT = {
   none: 0, headlight: 1, tail: 2, lamp: 3, ledSign: 4, redA: 5, amberA: 6, greenA: 7, redB: 8, amberB: 9, greenB: 10, sign: 11,
+  /** Lamps of the vehicle the player drives: they have a switch. */
+  ownHead: 12, ownTail: 13,
 } as const;
 
 const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
@@ -36,7 +38,7 @@ export const world = {
   /** Seen from above: scorched ground, height of the soot on the walls, and the square covered. See fire/soot.ts. */
   uSootMap: { value: blank as THREE.Texture },
   uSootArea: { value: new THREE.Vector3(0, 0, 0) },
-  uEmit: { value: Array.from({ length: 12 }, () => new THREE.Color(0)) },
+  uEmit: { value: Array.from({ length: 14 }, () => new THREE.Color(0)) },
 };
 export const night = world.uNight;
 
@@ -96,7 +98,7 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWorld;
-        uniform float uNight; uniform float uTime; uniform sampler2D uLampMap; uniform vec3 uLampArea; uniform vec3 uEmit[12]; uniform vec3 uWet; uniform float uMirror; uniform vec4 uFire[4];
+        uniform float uNight; uniform float uTime; uniform sampler2D uLampMap; uniform vec3 uLampArea; uniform vec3 uEmit[14]; uniform vec3 uWet; uniform float uMirror; uniform vec4 uFire[4];
         ${maps}
         float pRough, pMetal, pAO, pFilm, pMirror, pSheen; vec3 pGlow, pNormal;
         float h1(vec2 p) { vec3 a = fract(vec3(p.xyx) * .1031); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
@@ -116,11 +118,19 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
         if (dot(pNormal, pNormal) > 0.1) normal = normalize((viewMatrix * vec4(pNormal, 0.0)).xyz);`)
       // How much the ground mirrors, for the last pass of the picture: see picture.ts.
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-        ${p.pools && !p.over ? 'gl_FragColor.a = 1.0 - pMirror * uMirror;' : ''}`)
+        ${p.pools && !p.over ? 'gl_FragColor.a = 1.0 - pMirror * uMirror * (1.0 - 0.45 * uNight);' : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += pGlow;`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.indirectDiffuse *= pAO; reflectedLight.indirectSpecular *= pAO * pSheen;
+        {
+          // At night the eye is set for the dark: surfaces send back less of what shines on them, or headlights dazzle.
+          float direct_ = mix(1.0, 0.25, uNight), around_ = mix(1.0, 0.6, uNight);
+          reflectedLight.directSpecular *= direct_; reflectedLight.indirectSpecular *= around_;
+          #ifdef USE_CLEARCOAT
+            clearcoatSpecularDirect *= direct_; clearcoatSpecularIndirect *= around_;
+          #endif
+        }
         {
           vec3 nW = inverseTransformDirection(normal, viewMatrix);
           vec2 at = (vWorld.xz - uLampArea.xy) / uLampArea.z + 0.5;
@@ -128,7 +138,7 @@ function patch<T extends THREE.MeshStandardMaterial>(m: T, p: Patch): T {
           float fall = vWorld.y < 7.5 ? 1.0 : exp(-(vWorld.y - 7.5) * 0.3);
           float facing = nW.y > 0.0 ? mix(0.5, 1.0, nW.y) : mix(0.5, 0.18, -nW.y);
           // Lamps mirrored by the film of water
-          reflectedLight.indirectSpecular += lamp * lamp * pFilm * 0.5 * fall * uNight;
+          reflectedLight.indirectSpecular += lamp * lamp * pFilm * 0.32 * fall * uNight;
           reflectedLight.indirectDiffuse += diffuseColor.rgb * (1.0 - 0.7 * metalnessFactor) * lamp * lamp * 2.4 * fall * facing * uNight * mix(0.6, 1.0, pAO);
           if (uFire[0].w > 0.0) {
             float blaze = 0.0;

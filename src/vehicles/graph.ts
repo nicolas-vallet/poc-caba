@@ -9,11 +9,24 @@ export interface Edge {
   length: number;
   /** False where traffic may only come the other way (people still walk there). */
   drivable: boolean;
+  /** Kept for the buses. */
+  busway: boolean;
+  /** Metres on its left that another carriageway takes. */
+  lost: number;
   /** True when it runs against the order of the road's points. */
   reversed: boolean;
+  /** The same piece of street, the other way. */
+  twin: Edge;
+  /** Where people on foot cross it at its beginning: metres from the crossing. 0 where no street crosses. */
+  gate: number;
+  /** Too short for a vehicle to wait between its two crossings: they make one. */
+  inner: boolean;
 }
 
-export interface Node { x: number; z: number; out: Edge[]; signal: boolean; /** Half width of the widest street. */ half: number }
+export interface Node { x: number; z: number; out: Edge[]; signal: boolean; /** Half width of the widest street. */ half: number; /** Crossings tied together by inner streets have the same number. */ hub: number }
+
+/** From the middle of the place where people cross to the front of the vehicles that wait, m. */
+export const STOP = 1.9;
 
 const key = (x: number, z: number) => `${Math.round(x * 5)},${Math.round(z * 5)}`;
 
@@ -35,7 +48,7 @@ export class StreetGraph {
     const node = (x: number, z: number): number => {
       const k = key(x, z);
       let id = ids.get(k);
-      if (id === undefined) { ids.set(k, (id = this.nodes.length)); this.nodes.push({ x, z, out: [], signal: false, half: 0 }); }
+      if (id === undefined) { ids.set(k, (id = this.nodes.length)); this.nodes.push({ x, z, out: [], signal: false, half: 0, hub: id }); }
       return id;
     };
     for (const r of roads) {
@@ -49,15 +62,69 @@ export class StreetGraph {
         if (length < 1 || a === b) continue;
         const back: number[] = [];
         for (let k = pts.length - 2; k >= 0; k -= 2) back.push(pts[k], pts[k + 1]);
-        for (const e of [
-          { road: r, from: a, to: b, pts, length, drivable: r.oneway !== -1, reversed: false },
-          { road: r, from: b, to: a, pts: back, length, drivable: r.oneway !== 1, reversed: true },
-        ]) {
+        const buses = r.name.startsWith('Metrobús');
+        const one = { road: r, from: a, to: b, pts, length, drivable: r.oneway !== -1 && !buses, busway: r.oneway !== -1 && buses, reversed: false, lost: 0, gate: 0, inner: false } as Edge;
+        const two = { road: r, from: b, to: a, pts: back, length, drivable: r.oneway !== 1 && !buses, busway: r.oneway !== 1 && buses, reversed: true, lost: 0, gate: 0, inner: false } as Edge;
+        one.twin = two;
+        two.twin = one;
+        for (const e of [one, two]) {
           this.edges.push(e);
           this.nodes[e.from].out.push(e);
           this.nodes[e.from].half = Math.max(this.nodes[e.from].half, r.width / 2);
         }
       }
+    }
+    for (const e of this.edges) { const w = this.across(e); e.gate = w ? w + 1.8 : 0; }
+    this.join();
+    this.squeeze();
+  }
+
+  /** Half width of the widest street that crosses this one at its beginning. */
+  across(e: Edge): number {
+    const { out } = this.nodes[e.from], a = along(e.pts, 0, 0).angle;
+    return out.length < 3 ? 0 : out.reduce((m, o) => (Math.abs(Math.sin(along(o.pts, 0, 0).angle - a)) > 0.4 ? Math.max(m, o.road.width / 2) : m), 0);
+  }
+
+  /** The carriageways of an avenue with a busway are drawn so close that they overlap: each keeps its part. */
+  private squeeze(): void {
+    for (const b of this.edges) {
+      if (!b.busway) continue;
+      for (const e of this.edges) {
+        if (!e.drivable || e.length < 20 || e.road.oneway === 0) continue;
+        for (const at of [12, e.length / 2, e.length - 12]) {
+          const p = along(e.pts, at, 0), s = progress(b.pts, p.x, p.z);
+          if (s <= 0 || s >= b.length) continue;
+          const q = along(b.pts, s, 0), d = (q.x - p.x) * Math.sin(p.angle) - (q.z - p.z) * Math.cos(p.angle);
+          if (Math.abs(Math.cos(p.angle - q.angle)) > 0.9 && d > -1 && d < (e.road.width + b.road.width) / 2) e.lost = Math.max(e.lost, e.road.width / 2 - d + 1.6);
+        }
+      }
+    }
+  }
+
+  /** Crossings that are too close to each other work as one. */
+  private join(): void {
+    this.nodes.forEach((n, i) => { n.hub = i; });
+    for (const e of this.edges) {
+      e.inner = e.gate > 0 && e.twin.gate > 0 && e.length - e.gate - e.twin.gate - 2 * STOP < 6;
+      if (!e.inner) continue;
+      const a = this.nodes[e.from].hub, b = this.nodes[e.to].hub;
+      if (a !== b) for (const n of this.nodes) if (n.hub === b) n.hub = a;
+    }
+  }
+
+  /** Where the front of a vehicle stops before the crossing at the end of a street. */
+  line(e: Edge): number { return e.length - e.twin.gate - STOP; }
+
+  /** Are there traffic lights at this crossing, or at one that works with it? */
+  lit(node: number): boolean { const n = this.nodes[node]; return n.signal || (this.lights.get(n.hub) ?? false); }
+  private lights = new Map<number, boolean>();
+
+  /** People cross where the zebra is painted, when it is close enough to the corner. */
+  addZebra(x: number, z: number): void {
+    for (const e of this.edges) {
+      if (!e.gate || Math.abs(e.pts[0] - x) > 40 || Math.abs(e.pts[1] - z) > 40) continue;
+      const s = progress(e.pts, x, z), p = along(e.pts, s, 0), w = this.across(e);
+      if (Math.hypot(p.x - x, p.z - z) < e.road.width / 2 && s > w + 0.8 && s < w + 6.5 && s < e.length * 0.45) e.gate = s;
     }
   }
 
@@ -112,7 +179,7 @@ export class StreetGraph {
 
   /** Mark the crossings next to a mapped traffic light. */
   addSignal(x: number, z: number): void {
-    for (const n of this.nodes) if (n.out.length > 2 && Math.hypot(n.x - x, n.z - z) < n.half + 11) n.signal = true;
+    for (const n of this.nodes) if (n.out.length > 2 && Math.hypot(n.x - x, n.z - z) < n.half + 11) { n.signal = true; this.lights.set(n.hub, true); }
   }
 }
 

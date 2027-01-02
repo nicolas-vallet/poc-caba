@@ -59,7 +59,7 @@ export class Menu {
 
   private fill(): void {
     const p = this.progress, n = p.rides;
-    $('purse').textContent = `Caisse ${pesos(p.cash)}, ${n} course${n > 1 ? 's' : ''} de taxi`;
+    $('purse').textContent = `En poche ${pesos(p.cash)}, à la banque ${pesos(p.bank)}, ${n} course${n > 1 ? 's' : ''} de taxi`;
     $('jobs').replaceChildren(...this.missions.list.map((m) => {
       const li = document.createElement('li'), b = document.createElement('strong'), was = p.missions[m.id];
       b.textContent = m.title;

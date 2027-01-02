@@ -17,7 +17,7 @@ beforeAll(() => {
 let seed = 5;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const live = (wall?: (x: number, z: number) => [number, number] | null) => new Life(graph, { height: () => 0.15, push: wall ?? (() => null), clear: () => true, trees: () => [] }, random);
-const person = (x: number): Walker => ({ x, z: 0, heading: 0, speed: 1.2, pace: 1.2, phase: 0, tall: 1, edge: graph.edges[0], s: 0, side: 1, out: 1.6, rest: 0, down: 0, push: [0, 0], flee: 0, tint: [], task: null, brolly: -1, open: 0 });
+const person = (x: number): Walker => ({ x, z: 0, heading: 0, speed: 1.2, pace: 1.2, phase: 0, tall: 1, edge: graph.edges[0], s: 0, side: 1, out: 1.6, rest: 0, down: 0, push: [0, 0], flee: 0, tint: [], task: null, brolly: -1, open: 0, via: [], cross: null, over: false, wait: 0, been: [], veer: 0, prefers: 1, look: 0, lost: 0, lx: Infinity, lz: 0, tries: 0 });
 
 describe('life in the streets', () => {
   it('has pigeons that fly away from a passer-by, and come down again', () => {

@@ -4,7 +4,7 @@ import { inPoly } from '../src/map/geo';
 import { bikeSide, RoadNetwork } from '../src/map/roads';
 import type { MapIndex, TileData } from '../src/map/types';
 import { along, StreetGraph } from '../src/vehicles/graph';
-import { laneOffset } from '../src/vehicles/traffic';
+import { laneOffset } from '../src/vehicles/lanes';
 import { CollisionWorld } from '../src/world/collision';
 import { placeDecor, railings } from '../src/world/decor';
 import { Kit } from '../src/world/kit';

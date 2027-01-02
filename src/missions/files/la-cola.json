@@ -1,0 +1,52 @@
+{
+  "id": "la-cola",
+  "title": "La cola",
+  "summary": "Suivre Quique depuis l'Hospital Italiano sans se faire repérer, et voir qui il rencontre.",
+  "contact": "tito",
+  "pay": 150000,
+  "places": {
+    "tito": { "street": "Potosí", "corner": "Gascón", "metres": 16, "towards": "Rawson", "on": "pavement" },
+    "taxi": { "street": "Potosí", "corner": "Gascón", "metres": 26, "towards": "Rawson" },
+    "camioneta": { "street": "Potosí", "corner": "Gascón", "metres": 96, "towards": "Rawson" },
+    "cita": { "street": "Avenida Boedo", "corner": "Avenida Independencia", "metres": 90, "towards": "Estados Unidos" },
+    "quique": { "street": "Avenida Boedo", "corner": "Avenida Independencia", "metres": 92, "towards": "Estados Unidos", "on": "pavement" },
+    "mirta": { "street": "Avenida Boedo", "corner": "Avenida Independencia", "metres": 94, "towards": "Estados Unidos", "on": "pavement" }
+  },
+  "cast": {
+    "tito": { "name": "Tito", "at": "tito", "look": ["#5f7f86", "#2b2f33", "#b97f5c", "#1c1613"] },
+    "quique": { "name": "Quique", "at": "quique", "look": ["#c9c3b4", "#1d2733", "#d2a07e", "#3a2418"], "later": true },
+    "mirta": { "name": "Mirta", "at": "mirta", "woman": true, "look": ["#7a1620", "#15161a", "#d9a98a", "#0c0a09"] }
+  },
+  "vehicles": {
+    "taxi": { "kind": "taxi", "paint": 0, "at": "taxi" },
+    "camioneta": { "kind": "auto", "paint": 25, "at": "camioneta" }
+  },
+  "offer": [
+    { "who": "tito", "es": "Lautaro, ¿no? Soy Tito, camillero del Italiano. Tu hermano me debe plata hace dos años.", "fr": "Lautaro, c'est ça ? Je suis Tito, brancardier à l'Italiano. Ton frère me doit de l'argent depuis deux ans." },
+    { "who": "yo", "es": "Ponete en la fila.", "fr": "Fais la queue." },
+    { "who": "tito", "es": "Te propongo algo mejor. ¿Ves esa camioneta bordó? Es de Quique. Me vende remedios que nunca llegan. Quiero saber con quién se junta.", "fr": "J'ai mieux à te proposer. Tu vois ce pick-up bordeaux ? C'est celui de Quique. Il me vend des médicaments qui n'arrivent jamais. Je veux savoir qui il retrouve." },
+    { "who": "tito", "es": "Agarrá ese taxi y seguilo. Ni pegado ni lejos: en Buenos Aires nadie mira un taxi, salvo que lo tenga en el baúl. ¿Vas?", "fr": "Prends ce taxi et suis-le. Ni collé, ni loin : à Buenos Aires personne ne regarde un taxi, sauf s'il l'a dans le coffre. Tu y vas ?" }
+  ],
+  "refused": { "who": "tito", "es": "Está bien. Pero la deuda no se va sola.", "fr": "D'accord. Mais la dette ne part pas toute seule." },
+  "steps": [
+    { "type": "board", "vehicle": "taxi", "text": "Montez dans le taxi de Tito", "save": true },
+    {
+      "type": "tail", "vehicle": "taxi", "target": "camioneta", "to": "cita", "near": 20, "far": 130, "driver": "quique",
+      "text": "Suivez le pick-up bordeaux, ni trop près ni trop loin",
+      "watch": "Il s'est arrêté. Arrêtez-vous à 60 m au plus, sans le coller, et observez",
+      "calls": [
+        { "left": 1900, "line": { "who": "tito", "es": "Dejá siempre un auto en el medio. Así no te marca.", "fr": "Laisse toujours une voiture entre vous. Comme ça, il ne te remarque pas." } },
+        { "left": 800, "line": { "who": "tito", "es": "¿Va para Boedo? Ahí no tiene ni un cliente. Pegate un poco, que no se te pierda.", "fr": "Il va vers Boedo ? Il n'a pas un seul client là-bas. Rapproche-toi un peu, ne le perds pas." } }
+      ]
+    },
+    {
+      "type": "phone", "text": "Racontez à Tito ce que vous voyez",
+      "lines": [
+        { "who": "yo", "es": "Paró en Boedo, pasando Independencia. Lo espera una mujer de bordó.", "fr": "Il s'est arrêté sur Boedo, après Independencia. Une femme en bordeaux l'attend." },
+        { "who": "tito", "es": "¿Pelo negro? Mirta, la del Abasto. Entonces me roban los dos.", "fr": "Cheveux noirs ? Mirta, celle de l'Abasto. Alors ils me volent tous les deux." },
+        { "who": "yo", "es": "Yo no vi nada.", "fr": "Moi, je n'ai rien vu." },
+        { "who": "tito", "es": "Aprendés rápido. Tu plata está en la guantera. Dejá el taxi donde quieras, no es mío.", "fr": "Tu apprends vite. Ton argent est dans la boîte à gants. Laisse le taxi où tu veux, il n'est pas à moi." }
+      ]
+    }
+  ]
+}

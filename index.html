@@ -28,6 +28,7 @@
     <span id="order-now"></span>
     <span id="left"></span>
     <label id="load">Marchandise <meter id="cargo" min="0" max="1" low="0.3" high="0.6" optimum="1"></meter></label>
+    <label id="notice" hidden>Méfiance <meter id="doubt" min="0" max="1" low="0.4" high="0.75" optimum="0"></meter></label>
   </div>
   <meter id="health" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Santé"></meter>
   <div id="hint" role="status"></div>
@@ -37,6 +38,15 @@
   <strong>Taxi</strong>
   <button id="drive"><kbd>1</kbd> Conduire</button>
   <button id="hail"><kbd>2</kbd> Être conduit</button>
+</div>
+
+<div id="bank" role="dialog" aria-label="Banque" hidden>
+  <strong id="bank-name"></strong><span id="bank-sums"></span>
+  <p id="bank-note" role="status"></p>
+  <button id="bank-in"><kbd>1</kbd> Tout déposer</button>
+  <button id="bank-out"><kbd>2</kbd> Retirer $ 50.000</button>
+  <button id="bank-all"><kbd>3</kbd> Tout retirer</button>
+  <button id="bank-close"><kbd>E</kbd> Fermer</button>
 </div>
 
 <div id="speech" aria-live="polite" hidden>
@@ -83,7 +93,7 @@
 
 <div id="plan" hidden>
   <canvas id="full"></canvas>
-  <p><span id="order">Cliquez sur un endroit pour vous y rendre.</span> Les carrés bleus sont les arrêts de colectivo, les H les hôpitaux et cliniques (bord vert : une guardia), les ronds rouges à lettre les gens qui ont du travail, les traits verts les pistes cyclables, les flammes les incendies. <kbd>M</kbd> ferme le plan.</p>
+  <p><span id="order">Cliquez sur un endroit pour vous y rendre.</span> Les carrés bleus sont les arrêts de colectivo, les H les hôpitaux et cliniques (bord vert : une guardia), les ronds rouges à lettre les gens qui ont du travail, les clés orange les garages, les $ verts les banques, les traits verts les pistes cyclables, les flammes les incendies. <kbd>M</kbd> ferme le plan.</p>
 </div>
 
 <main id="start">
@@ -97,8 +107,9 @@
     <div><dt><kbd>Espace</kbd></dt><dd>sauter, frein à main</dd></div>
     <div><dt><kbd>F</kbd></dt><dd>monter, descendre (à un arrêt, prendre le colectivo)</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>au volant, klaxonner (sonnette à vélo)</dd></div>
+    <div><dt><kbd>N</kbd></dt><dd>au volant, allumer ou éteindre les phares</dd></div>
     <div><dt><kbd>B</kbd></dt><dd>gyrophare et sirène, au volant d'une ambulance ou d'un camion de pompiers</dd></div>
-    <div><dt><kbd>E</kbd></dt><dd>parler, continuer un dialogue</dd></div>
+    <div><dt><kbd>E</kbd></dt><dd>parler, continuer un dialogue, faire réparer devant un garage, entrer dans une banque</dd></div>
     <div><dt><kbd>P</kbd></dt><dd>partie : missions, sauvegarde, test de fluidité</dd></div>
     <div><dt><kbd>M</kbd></dt><dd>plan du quartier</dd></div>
     <div><dt><kbd>L</kbd></dt><dd>au volant d'un taxi, libre ou hors service</dd></div>

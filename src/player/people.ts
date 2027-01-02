@@ -6,7 +6,9 @@ import type { Obstacle } from '../vehicles/traffic';
 import { materials } from '../world/materials';
 import { disc, finish, STEEL, tube } from '../vehicles/shapes';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { redLeft, signalGroup } from '../world/sky';
 import { crowdGeometry } from './body';
+import { type Corner, type Crossing, type Pavement, Pavements } from './pavements';
 
 const FAR = 95, DROP = 125, FALL = 4.5;
 const TOPS = [0xe8e6e0, 0x22262c, 0x7fa9cf, 0x8c2f2a, 0x2f4a6b, 0xc7b18a, 0x4c5a44, 0xd4a73a, 0x9a9da0, 0x5b3a58, 0x14345c, 0xb5695a];
@@ -22,6 +24,17 @@ export interface Walker {
   edge: Edge; s: number; side: number; out: number; rest: number; down: number; push: [number, number]; flee: number;
   tint: number[];
   task: Task | null;
+  /** Points to walk through before it goes on along its street, and the street to cross there. */
+  via: { x: number; z: number }[];
+  cross: Crossing | null;
+  /** On the zebra, and seconds spent at the kerb before. */
+  over: boolean; wait: number;
+  /** Streets walked lately: one does not walk round the same block for ever. */
+  been: Edge[];
+  /** Way round an obstacle: angle away from the straight line, side it prefers, seconds before it looks again. */
+  veer: number; prefers: 1 | -1; look: number;
+  /** Seconds without getting anywhere, and from where. */
+  lost: number; lx: number; lz: number; tries: number;
   /** Somebody with a part to play: never leaves, and goes back to their place. */
   stays?: boolean;
   /** Colour of the umbrella, or -1 for those who forgot it, and how far it is open. */
@@ -29,6 +42,11 @@ export interface Walker {
 }
 
 const BROLLIES = [0x14161a, 0x14161a, 0x14161a, 0x1d2c4a, 0x7a1620, 0x2c4a36, 0xb8912c, 0x8f8f93];
+
+/** What a walker has in mind when it sets off. */
+const idle = (random: () => number): Pick<Walker, 'via' | 'cross' | 'over' | 'wait' | 'been' | 'veer' | 'prefers' | 'look' | 'lost' | 'lx' | 'lz' | 'tries'> => ({
+  via: [], cross: null, over: false, wait: 0, been: [], veer: 0, prefers: random() < 0.5 ? 1 : -1, look: random() * 0.2, lost: 0, lx: Infinity, lz: 0, tries: 0,
+});
 
 /** An open umbrella in the right hand, for somebody who faces +x. */
 function umbrella(): THREE.BufferGeometry {
@@ -101,11 +119,16 @@ export class People {
   private crowds: Crowd[];
   private started = false;
   private was = { x: 0, z: 0 };
+  private pavements: Pavements;
+  /** The clock of the traffic lights. */
+  time = 0;
+  private road: readonly Vehicle[] = [];
   static readonly MAX = 90;
 
   constructor(private graph: StreetGraph, private random: () => number = Math.random) {
     this.crowds = [[false, false], [true, true], [true, false]].map(([long, skirt]) => new Crowd(long, skirt, People.MAX));
     for (const c of this.crowds) this.group.add(c.mesh);
+    this.pavements = new Pavements(graph);
     this.brollies = new THREE.InstancedMesh(umbrella(), materials.solid, People.MAX * 3);
     this.brollies.frustumCulled = false;
     this.brollies.castShadow = true;
@@ -124,14 +147,14 @@ export class People {
       const side = this.random() < 0.5 ? 1 : -1, out = 1.45 + this.random() * 0.85, s = 10 + this.random() * (e.length - 20);
       // Starts near the kerb, where there is no wall yet.
       const p = along(e.pts, s, side * (e.road.width / 2 + 0.7)), d = Math.hypot(p.x - x, p.z - z);
-      if (d > FAR || d < (this.started ? 55 : 5) || this.push(p.x, p.z, 0.28)) continue;
+      if (d > FAR || d < (this.started ? 55 : 5) || !this.pavements.walkable({ edge: e, side }) || this.push(p.x, p.z, 0.28)) continue;
       const pick = (l: number[]) => l[Math.floor(this.random() * l.length)];
       const pace = 1.05 + this.random() * 0.6;
       this.walkers[kind].push({
         x: p.x, z: p.z, heading: p.angle, speed: pace, pace, phase: this.random() * 6, tall: (kind ? 0.93 : 1) + this.random() * 0.1 - 0.04,
         edge: e, s, side, out, rest: this.random() < 0.1 ? 20 + this.random() * 60 : 0, down: 0, push: [0, 0], flee: 0,
         tint: dress(this.random),
-        task: null,
+        task: null, ...idle(this.random),
         brolly: this.random() < 0.62 ? pick(BROLLIES) : -1, open: this.rain > 0.1 ? 1 : 0,
       });
       return;
@@ -143,7 +166,7 @@ export class People {
     const pace = 1.1 + this.random() * 0.5;
     const w: Walker = {
       x, z, heading, speed: 3, pace, phase: 0, tall: (kind ? 0.93 : 1) + this.random() * 0.1 - 0.04, edge: this.graph.edges[0], s: 0, side: 1, out: 1.6, rest: 0, down: 0, push: [0, 0], flee: 0,
-      tint, task: null, brolly: -1, open: 0,
+      tint, task: null, ...idle(this.random), brolly: -1, open: 0,
     };
     this.kinds.set(w, kind);
     this.add(w, x, z, heading);
@@ -180,7 +203,7 @@ export class People {
   hail(score: (e: Edge, s: number, x: number, z: number) => number): Walker | null {
     let best: Walker | null = null, top = 0;
     for (const w of this.walkers.flat()) {
-      if (w.task || w.down > 0) continue;
+      if (w.task || w.down > 0 || w.cross || w.via.length) continue;
       const p = this.kerb(w), k = Math.hypot(p.x - w.x, p.z - w.z) > 5 || this.push(p.x, p.z, 0.28) ? 0 : score(w.edge, w.s, p.x, p.z);
       if (k > top) { top = k; best = w; }
     }
@@ -209,40 +232,72 @@ export class People {
 
   /** Puts somebody back in the street, on their way along the nearest pavement. */
   add(w: Walker, x: number, z: number, heading: number): void {
-    let d = Infinity;
-    for (const e of this.graph.edges) {
-      if (e.length < 12 || Math.min(e.pts[0], e.pts[e.pts.length - 2]) - 40 > x || Math.max(e.pts[0], e.pts[e.pts.length - 2]) + 40 < x) continue;
-      const s = progress(e.pts, x, z), p = along(e.pts, s, 0), o = Math.hypot(p.x - x, p.z - z) - e.road.width / 2;
-      if (o >= d) continue;
-      d = o;
-      Object.assign(w, { edge: e, s, side: -(x - p.x) * Math.sin(p.angle) + (z - p.z) * Math.cos(p.angle) >= 0 ? 1 : -1 });
-    }
     Object.assign(w, { x, z, heading, speed: 0, down: 0, flee: 0, rest: 0, push: [0, 0], task: null });
+    this.settle(w);
     const list = this.walkers[this.kinds.get(w) ?? 0];
     if (list.length >= People.MAX) list.splice(list.findIndex((o) => !o.stays), 1);
     list.push(w);
   }
 
+  /** Finds the pavement closest to where somebody is, and the way along it that they face. */
+  private settle(w: Walker): void {
+    const { x, z } = w;
+    let d = Infinity;
+    for (const e of this.graph.edges) {
+      if (e.length < 12 || Math.min(e.pts[0], e.pts[e.pts.length - 2]) - 40 > x || Math.max(e.pts[0], e.pts[e.pts.length - 2]) + 40 < x) continue;
+      const s = progress(e.pts, x, z), p = along(e.pts, s, 0), o = Math.abs(Math.hypot(p.x - x, p.z - z) - e.road.width / 2 - 1.2) + (Math.cos(p.angle - w.heading) < 0 ? 0.5 : 0);
+      const side = -(x - p.x) * Math.sin(p.angle) + (z - p.z) * Math.cos(p.angle) >= 0 ? 1 : -1;
+      if (o >= d || !this.pavements.walkable({ edge: e, side })) continue;
+      d = o;
+      Object.assign(w, { edge: e, s, side });
+    }
+    Object.assign(w, { via: [], cross: null, over: false, wait: 0, lost: 0, tries: 0, lx: x, lz: z });
+  }
+
   /** Man or woman, for those who left the street. */
   private kinds = new WeakMap<Walker, number>();
 
-  /** At a corner: carry on round the block or cross, never walk through the middle. */
-  private turn(w: Walker): void {
-    const out = this.graph.nodes[w.edge.to].out.filter((e) => e.to !== w.edge.from && e.length > 8);
-    const list = out.length ? out : this.graph.nodes[w.edge.to].out;
-    let best: { e: Edge; side: number; d: number } | null = null;
-    for (const e of list)
-      for (const side of [-1, 1]) {
-        const p = along(e.pts, this.margin(e, 0), side * (e.road.width / 2 + w.out));
-        const d = Math.hypot(p.x - w.x, p.z - w.z) * (0.5 + this.random());
-        if (!best || d < best.d) best = { e, side, d };
-      }
-    if (best) Object.assign(w, { edge: best.e, side: best.side, s: this.margin(best.e, 0) });
+  /** At a corner: go on round the block, or cross where people cross. */
+  private turn(w: Walker, c: Corner, from: Edge | null, crossed: Edge | null): void {
+    const { pavements: net } = this;
+    const seen = (e: Edge) => { const i = w.been.findIndex((o) => o === e || o === e.twin); return i < 0 ? 1 : 0.12 + i * 0.1; };
+    const ways: { p: number; go: () => void }[] = [];
+    for (const way of net.from(c)) {
+      // Back where it comes from only when there is nothing else.
+      const back = way.edge === from, short = this.graph.nodes[way.edge.to].out.length < 2;
+      ways.push({ p: !net.walkable(way) ? 1e-6 : back ? 0.001 : (short ? 0.2 : 1) * seen(way.edge), go: () => this.follow(w, way, back || way.edge === crossed ? null : net.round(c, Math.min(1.6, w.out))) });
+    }
+    for (const x of net.crossings(c, (w.tall * 50) % 1.6 - 0.8)) {
+      if (x.arm === crossed || x.last === crossed) continue;
+      ways.push({ p: 0.55 * (crossed ? 0.5 : 1) * seen(x.arm) ** 0.5, go: () => { w.cross = x; w.over = false; w.wait = 0; w.via = []; const at = x.arm === from ? null : net.round(c, 1.2); if (at && !crossed) w.via.push(at); w.via.push({ x: x.x0, z: x.z0 }); } });
+    }
+    let r = this.random() * ways.reduce((s, o) => s + o.p, 0);
+    (ways.find((o) => (r -= o.p) <= 0) ?? ways[0]).go();
   }
 
-  /** Distance from a crossing where its own pavement begins. */
-  private margin(e: Edge, end: 0 | 1): number {
-    return Math.min(e.length * 0.45, this.graph.nodes[end ? e.to : e.from].half + w_(e));
+  private follow(w: Walker, { edge, side }: Pavement, by: { x: number; z: number } | null): void {
+    w.been = [edge, ...w.been].slice(0, 7);
+    Object.assign(w, { edge, side, s: Math.min(edge.length / 2, edge.gate), cross: null, over: false, via: by ? [by] : [], out: 0.9 + this.random() * 1.5 });
+  }
+
+  /** Is it time to cross? Looks at the light, then at who comes. */
+  private clear(w: Walker, pace: number): boolean {
+    const { arm, x0, z0, x1, z1 } = w.cross!, far = Math.hypot(x1 - x0, z1 - z0), group = signalGroup(along(arm.pts, 0, 0).angle), lit = this.graph.lit(arm.from);
+    if (lit && redLeft(this.time, group) < far / (pace * 1.5) - 1.5) return false;
+    const ux = (x1 - x0) / far, uz = (z1 - z0) / far;
+    for (const v of this.road) {
+      const speed = Math.hypot(v.vx, v.vz);
+      if (speed < 0.7 || Math.abs(v.x - x0) > 75 || Math.abs(v.z - z0) > 75) continue;
+      // Where the way of the vehicle meets the crossing, and when each gets there.
+      const c = v.vx / speed, s = v.vz / speed, across = ux * s - uz * c;
+      if (Math.abs(across) < 0.4) continue;
+      const dx = v.x - x0, dz = v.z - z0, at = (dx * s - dz * c) / across, ahead = (dx * uz - dz * ux) / across - v.spec.length / 2;
+      if (at < -1 || at > far + 1 || ahead < -v.spec.length - 1) continue;
+      const eta = ahead / speed, mine = at / pace, stops = ahead > (speed * speed) / 4.5 + 3;
+      // After a while one steps out, when those who come have room to brake.
+      if (lit ? ahead < 9 && speed > 2 : w.wait > 6 + (w.tall * 90) % 5 ? !stops : eta < mine + 2 && eta > mine - 2.5 - (speed > 6 ? 1.5 : 0)) return false;
+    }
+    return true;
   }
 
   /**
@@ -308,8 +363,12 @@ export class People {
     return px || pz ? [px, pz] : null;
   }
 
-  update(dt: number, x: number, z: number, player: Obstacle | null, vehicles: Iterable<Vehicle>): void {
-    const fast = [...vehicles].filter((v) => v.speed > 2.5 || v.speed < -2.5);
+  /** `vehicles` are those close to the player, `road` all those on the move, for who wants to cross. */
+  update(dt: number, x: number, z: number, player: Obstacle | null, vehicles: Iterable<Vehicle>, road?: readonly Vehicle[]): void {
+    const near = [...vehicles];
+    this.near = near;
+    this.road = road ?? near;
+    const fast = near.filter((v) => v.speed > 2.5 || v.speed < -2.5);
     // Carried far away by the map: fill the streets again at once.
     if (Math.hypot(x - this.was.x, z - this.was.z) > 60) this.started = false;
     this.was = { x, z };
@@ -326,6 +385,51 @@ export class People {
     this.brollies.instanceMatrix.needsUpdate = true;
     if (this.brollies.instanceColor) this.brollies.instanceColor.needsUpdate = true;
     this.started = true;
+  }
+
+  private near: Vehicle[] = [];
+
+  /** Can somebody stand here? */
+  private free(x: number, z: number): boolean {
+    if (this.push(x, z, 0.27)) return false;
+    return this.near.every((v) => Math.abs(v.x - x) > 8 || Math.abs(v.z - z) > 8 || v.distance(x, z) > 0.32);
+  }
+
+  /** Walks towards a point, round what stands in between. Returns the direction to take, or null when there is no way for now. */
+  private steer(w: Walker, x: number, z: number, dt: number): number | null {
+    const a = Math.atan2(z - w.z, x - w.x);
+    if ((w.look -= dt) > 0) return Number.isNaN(w.veer) ? null : a + w.veer;
+    w.look = 0.14 + this.random() * 0.08;
+    const far = Math.min(1.25, Math.hypot(x - w.x, z - w.z));
+    const open = (o: number) => { const c = Math.cos(a + o), s = Math.sin(a + o); return this.free(w.x + c * 0.5, w.z + s * 0.5) && (far < 0.7 || this.free(w.x + c * far, w.z + s * far)); };
+    for (const o of [0, 0.45, 0.9, 1.35, 1.8, 2.3]) for (const k of o ? [w.prefers, -w.prefers] : [1]) {
+      if (!open(o * k)) continue;
+      if (o) w.prefers = k as 1 | -1;
+      w.veer = o * k;
+      return a + w.veer;
+    }
+    w.veer = NaN;
+    return null;
+  }
+
+  /** Nothing helps: another line along the street, then back the other way. */
+  private giveUp(w: Walker): void {
+    w.lost = 0;
+    w.prefers = -w.prefers as 1 | -1;
+    w.look = 0;
+    if (++w.tries === 1 && !w.cross && !w.via.length) { w.out = 0.6 + this.random() * 1.8; return; }
+    w.tries = 0;
+    const was = w.cross;
+    w.via = [];
+    w.cross = null;
+    if (was) {
+      // Goes back to the kerb it came from, and finds something else to do.
+      const at = progress(was.arm.pts, w.x, w.z), side = Math.hypot(w.x - was.x0, w.z - was.z0) < Math.hypot(w.x - was.x1, w.z - was.z1) ? 0 : 1, p = along(was.arm.pts, at, 0), k = side ? [was.x1, was.z1] : [was.x0, was.z0];
+      this.follow(w, { edge: was.arm, side: -(k[0] - p.x) * Math.sin(p.angle) + (k[1] - p.z) * Math.cos(p.angle) >= 0 ? 1 : -1 }, { x: k[0], z: k[1] });
+      return;
+    }
+    const s = w.edge.length - w.s;
+    Object.assign(w, { edge: w.edge.twin, side: -w.side, s, out: 0.6 + this.random() * 1.8 });
   }
 
   private cover(i: number, w: Walker): void {
@@ -353,7 +457,7 @@ export class People {
 
   private step(w: Walker, dt: number, player: Obstacle | null, fast: Vehicle[]): void {
     if (w.down > 0) {
-      w.down -= dt;
+      if ((w.down -= dt) <= 0 && !w.task) this.settle(w);
       w.x += w.push[0] * dt;
       w.z += w.push[1] * dt;
       w.push[0] *= Math.exp(-dt * 3);
@@ -368,7 +472,7 @@ export class People {
     const pace = w.pace * (wetted ? (w.brolly < 0 ? 1.9 : 1.15) : 1);
     let want = w.rest > 0 && !(wetted && w.brolly < 0) ? 0 : pace;
     w.rest -= dt;
-    w.flee -= dt;
+    if (w.flee > 0 && (w.flee -= dt) <= 0 && !w.task) this.settle(w);
     for (const v of fast) {
       const dx = w.x - v.x, dz = w.z - v.z;
       if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue;
@@ -398,15 +502,7 @@ export class People {
       const a = (w.task.there ? w.task.face : Math.atan2(dz, dx)) - w.heading;
       w.heading += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 7);
     }
-    else {
-      if (w.s >= w.edge.length - this.margin(w.edge, 1)) this.turn(w);
-      const t = along(w.edge.pts, w.s, w.side * (w.edge.road.width / 2 + w.out)), d = Math.hypot(t.x - w.x, t.z - w.z);
-      if (d < 1.4) w.s += pace * dt * 1.6;
-      if (want) {
-        const a = Math.atan2(t.z - w.z, t.x - w.x) - w.heading;
-        if (d > 0.3) w.heading += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 5);
-      }
-    }
+    else if (want) want = this.walk(w, dt, pace);
     w.speed += (want - w.speed) * Math.min(1, dt * 6);
     w.x += Math.cos(w.heading) * w.speed * dt;
     w.z += Math.sin(w.heading) * w.speed * dt;
@@ -416,13 +512,71 @@ export class People {
       w.z += wall[1];
       // Walk further from the wall, or from the tree.
       const a = along(w.edge.pts, w.s, 0).angle, outward = (-Math.sin(a) * wall[0] + Math.cos(a) * wall[1]) * w.side;
-      w.out = Math.min(3, Math.max(0.5, w.out + Math.sign(outward) * dt * 0.9));
+      if (!w.cross) w.out = Math.min(3, Math.max(0.5, w.out + Math.sign(outward) * dt * 0.9));
     }
     if (player) {
       const dx = w.x - player.x, dz = w.z - player.z, d = Math.hypot(dx, dz) || 1, min = player.r + 0.3;
       if (d < min) { w.x = player.x + (dx / d) * min; w.z = player.z + (dz / d) * min; }
     }
     w.phase += w.speed * dt * (w.speed > 3 ? 2.2 : 4.1) / w.tall;
+  }
+
+  /** An ordinary walk: along a street, round its corner, across another. Returns the speed to take. */
+  private walk(w: Walker, dt: number, pace: number): number {
+    let x: number, z: number, speed = pace;
+    if (w.via.length) {
+      const p = w.via[0], last = w.via.length === 1, d = Math.hypot(p.x - w.x, p.z - w.z);
+      if (w.cross && last && !w.over && d < 0.7) {
+        // At the kerb: looks left and right.
+        w.wait += dt;
+        const b = Math.atan2(w.cross.z1 - w.z, w.cross.x1 - w.x) - w.heading;
+        w.heading += Math.atan2(Math.sin(b), Math.cos(b)) * Math.min(1, dt * 5);
+        w.lost = 0;
+        if ((w.look -= dt) > 0) return 0;
+        w.look = 0.2 + this.random() * 0.3;
+        if (!this.clear(w, pace * 1.25)) { if (w.wait > 75) { w.wait = 0; this.turn(w, w.cross.from, null, w.cross.arm); } return 0; }
+        w.over = true;
+        w.look = 0;
+        w.via = [{ x: w.cross.x1, z: w.cross.z1 }];
+        return pace;
+      }
+      if (d < (w.over || (w.cross && last) ? 0.6 : 1.1)) {
+        w.via.shift();
+        if (!w.via.length && w.over) { const { to, last } = w.cross!; w.cross = null; w.over = false; w.tries = 0; this.turn(w, to, null, last); }
+        return pace;
+      }
+      ({ x, z } = p);
+      if (w.over) {
+        const { arm } = w.cross!, left = this.graph.lit(arm.from) ? redLeft(this.time, signalGroup(along(arm.pts, 0, 0).angle)) : 9;
+        speed = pace * (left < d / (pace * 1.25) + 1 ? 1.9 : 1.25);
+        if (this.danger(w, x, z)) return 0;
+      }
+    } else {
+      w.s = progress(w.edge.pts, w.x, w.z);
+      if (w.s >= w.edge.length - Math.max(1, Math.min(w.edge.twin.gate, w.edge.length * 0.45))) { this.turn(w, this.pavements.end({ edge: w.edge, side: w.side as 1 | -1 }), w.edge.twin, null); return pace; }
+      // Now and then, a look at a window or at the telephone.
+      if (this.random() < dt * 0.005 && this.height(w.x, w.z) > 0.05) w.rest = 3 + this.random() * 9;
+      ({ x, z } = along(w.edge.pts, Math.min(w.edge.length, w.s + 2.2), w.side * (w.edge.road.width / 2 + w.out)));
+    }
+    if (Math.hypot(w.x - w.lx, w.z - w.lz) > 0.9) { w.lx = w.x; w.lz = w.z; w.lost = 0; } else if ((w.lost += dt) > 3) this.giveUp(w);
+    const a = this.steer(w, x, z, dt);
+    if (a === null) return 0;
+    const b = a - w.heading, turn = Math.atan2(Math.sin(b), Math.cos(b));
+    w.heading += turn * Math.min(1, dt * 7);
+    return speed * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+  }
+
+  /** In the middle of the street: lets pass who can no longer stop. */
+  private danger(w: Walker, x: number, z: number): boolean {
+    const d = Math.hypot(x - w.x, z - w.z) || 1, ux = (x - w.x) / d, uz = (z - w.z) / d;
+    return this.road.some((v) => {
+      const speed = Math.hypot(v.vx, v.vz), dx = v.x - w.x, dz = v.z - w.z;
+      if (speed < 1.5 || Math.abs(dx) > 25 || Math.abs(dz) > 25) return false;
+      const c = v.vx / speed, s = v.vz / speed, across = ux * s - uz * c;
+      if (Math.abs(across) < 0.4) return false;
+      const at = (dx * s - dz * c) / across - v.spec.width / 2, ahead = (dx * uz - dz * ux) / across - v.spec.length / 2;
+      return at > 0.2 && at < 1.9 && ahead > -v.spec.length && ahead < (speed * speed) / 9 + 1;
+    });
   }
 
   private draw(kind: number, list: Walker[]): void {
@@ -434,7 +588,7 @@ export class People {
 
   /** Those who stand on or near the carriageway, for the traffic to avoid. */
   obstacles(): Obstacle[] {
-    return this.walkers.flat().filter((w) => w.down > 0 || this.height(w.x, w.z) < 0.1).map((w) => ({ x: w.x, z: w.z, r: 0.3 }));
+    return this.walkers.flat().filter((w) => w.down > 0 || this.height(w.x, w.z) < 0.1).map((w) => { const v = w.down > 0 ? 0 : w.speed; return { x: w.x, z: w.z, r: 0.3, vx: Math.cos(w.heading) * v, vz: Math.sin(w.heading) * v }; });
   }
 
   /** Everybody, for those who walk with them. */
@@ -445,4 +599,4 @@ export class People {
   get count(): number { return this.walkers.flat().length; }
 }
 
-const w_ = (e: Edge) => (e.road.width > 10 ? 3.4 : 2.6);
+

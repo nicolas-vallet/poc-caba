@@ -56,7 +56,7 @@ describe('traffic lights', () => {
 describe('street graph', () => {
   const { graph } = city();
   it('respects one-way streets and marks the mapped lights', () => {
-    for (const e of graph.edges) if (e.road.oneway) expect(e.drivable).toBe(e.reversed === (e.road.oneway === -1));
+    for (const e of graph.edges) if (e.road.oneway) expect(e.drivable || e.busway).toBe(e.reversed === (e.road.oneway === -1));
     expect(graph.nodes.filter((n) => n.signal).length).toBeGreaterThan(100);
   });
   it('measures along a line both ways', () => {
@@ -75,7 +75,7 @@ describe('two minutes of traffic', () => {
       const t = n * DT;
       cars.update(DT, t, x, z, []);
       for (const v of cars.cars) {
-        const d = v.driver!, node = graph.nodes[d.edge.to], line = d.edge.length - d.s - node.half - 3.2 - v.spec.length / 2, b = was.get(v);
+        const d = v.driver!, node = graph.nodes[d.edge.to], line = graph.line(d.edge) + 1 - progress(d.edge.pts, v.x, v.z) - v.spec.length / 2, b = was.get(v);
         if (b && b.edge === d.edge && b.line > 0 && line <= 0 && node.signal && node.out.length > 2) {
           s.crossed++;
           if (signalState(t, signalGroup(along(d.edge.pts, d.s, 0).angle)) === 2) s.red++;
@@ -109,7 +109,7 @@ describe('bus lines', () => {
     for (const r of network.routes) {
       expect(r.sign.length).toBeGreaterThan(2);
       expect(r.edges.length).toBeGreaterThan(0);
-      r.edges.forEach((e, i) => { expect(e.drivable).toBe(true); if (i) expect(e.from).toBe(r.edges[i - 1].to); });
+      r.edges.forEach((e, i) => { expect(e.drivable || e.busway).toBe(true); if (i) expect(e.from).toBe(r.edges[i - 1].to); });
     }
     for (const s of network.stops) expect(s.name).not.toMatch(/\?/);
     expect(network.stops.filter((s) => s.lines.length).length / network.stops.length).toBeGreaterThan(0.95);
@@ -118,7 +118,7 @@ describe('bus lines', () => {
   it('have buses that stop at the pole and stay on their route', () => {
     const [x, z] = index.spawn, cars = new Traffic(graph, fleet, dice(9), network), open = new Set<string>();
     let off = 0, far = 0;
-    for (let n = 0; n < 150 / DT; n++) {
+    for (let n = 0; n < 240 / DT; n++) {
       cars.update(DT, n * DT, x, z, []);
       for (const v of cars.cars) {
         const b = v.driver?.bus;
