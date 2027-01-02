@@ -5,11 +5,13 @@ import { world } from '../world/materials';
 import { bend, type Dress, foreArm, hand, ME, sitting, upperArm, watch, WRIST } from './body';
 import { type Cab, cabOf, hides } from './cab';
 import type { Display } from './display';
-import { pane, paneOf, window_, windscreen } from './glass';
+import { type Charm, charmOf } from './charms';
+import { pane, paneOf, rearWindow, runs, window_, windscreen } from './glass';
 import { Atlas, face, ghost, Kit, type P3, place } from './kit';
 import { handlebars } from './bars';
 import type { RearView } from './mirror';
-import { behind, blade, column, dashboard, door, extras, ground, hanging, type Needle, platform, seat, shellOf, trimOf, wheel } from './parts';
+import { Felt, type Stop, Swing } from './sway';
+import { behind, blade, column, dashboard, door, extras, ground, hook, housing, type Needle, platform, seat, shellOf, trimOf, wheel } from './parts';
 
 /** Turns of the steering wheel for one of the front wheels, and how far the hands go along. */
 const RATIO = 6, GRIP = 1.15;
@@ -35,6 +37,10 @@ export class Interior {
   private turned = 0;
   private atlas = new Atlas();
   private on = true;
+  /** What hangs from the mirror, and the movements that shake it and the water on the panes. */
+  private charm: { o: THREE.Group; is: Charm } | null = null;
+  readonly swing = new Swing();
+  private felt = new Felt();
   /** How far one leans over the handlebars of the vehicle, for those that lean. */
   private heart = new THREE.Vector3();
 
@@ -51,7 +57,7 @@ export class Interior {
   }
 
   private cabin(dress: Dress): void {
-    const { kind, paint } = this.vehicle, c = this.cab, t = trimOf(kind, paint), { floor, belt, roof, base, back } = c, zd = c.eye[2], [dx, dy] = c.dash;
+    const { kind, paint, seed } = this.vehicle, c = this.cab, t = trimOf(kind, paint), { floor, belt, roof, base, back } = c, zd = c.eye[2], [dx, dy] = c.dash;
     // How much light reaches a point: little at the feet and under the dashboard.
     const shade = (x: number, y: number) => {
       const low = Math.min(1, Math.max(0, (y - floor) / (belt - floor))), high = Math.max(0, (y - belt) / (roof - belt));
@@ -65,7 +71,15 @@ export class Interior {
     ground(k, c, t);
     shellOf(k, c, t);
     behind(k, c, t);
-    const glass = hanging(k, c, kind, paint);
+    const glass = housing(k, c), tie = hook(c), hung = charmOf(kind, seed);
+    if (hung) {
+      const ck = new Kit(this.atlas, () => shade(tie[0], tie[1]) * 1.25), o = new THREE.Group();
+      hung.charm.make(ck, hung.tone);
+      o.add(ck.build());
+      o.position.set(...tie);
+      this.group.add(o);
+      this.charm = { o, is: hung.charm };
+    }
     const first = car ? Math.max(c.seat[0] - 0.24, back + 0.1) : Math.max(back + 0.02, c.seat[0] - 0.24), front = c.front[0] - 0.01;
     for (const s of [-1, 1] as const) {
       if (c.kind === 'bus' && s > 0) continue;
@@ -191,10 +205,10 @@ export class Interior {
       if (c.kind === 'bus' && s > 0) { this.side([[c.back, 0.55, base + 0.05], [fx, 0.55, base + 0.05], [fx, side, base + 0.05], [c.back, side, base + 0.05]]); continue; }
       this.side([[c.kind === 'car' ? c.back : from, belt, s * base], [fx, belt, s * base], [hx, side, s * (top + 0.004)], [from, side, s * (top + 0.004)]]);
     }
-    if (c.behind === 'window') this.side([[c.back, belt - 0.02, -base], [c.back, belt - 0.02, base], [tail, side, top], [tail, side, -top]]);
+    if (c.behind === 'window') this.side([[c.back, belt - 0.02, -base], [c.back, belt - 0.02, base], [tail, side, top], [tail, side, -top]], rearWindow());
   }
-  private side(p: [P3, P3, P3, P3]): void {
-    const m = new THREE.Mesh(paneOf(...p), window_());
+  private side(p: [P3, P3, P3, P3], glass = window_()): void {
+    const m = new THREE.Mesh(paneOf(...p), glass);
     m.renderOrder = 6;
     this.group.add(m);
   }
@@ -223,6 +237,27 @@ export class Interior {
     for (const o of this.host.children) if (o.name === 'glass') { o.visible = !on; o.userData.off = on; }
   }
   get shown(): boolean { return this.on; }
+
+  /** Bends, brakes and blows, felt by what hangs and by the water on the panes. */
+  private shake(dt: number, rain: number): void {
+    const { felt, charm, swing, cab: c, vehicle: v } = this, body = new THREE.Quaternion().setFromRotationMatrix(this.group.matrixWorld), back = body.clone().invert();
+    felt.update(dt, v);
+    const lx = c.front[0] - c.head[0], ly = c.front[1] - c.head[1], l = Math.hypot(lx, ly), sin = lx / l, cos = -ly / l;
+    if (charm) {
+      // The windscreen and the mirror are in the way.
+      const at = charm.o.position, { long, thick } = charm.is, gap = (c.head[0] - at.x) * cos + (c.head[1] - at.y) * sin;
+      const stops: Stop[] = [{ n: new THREE.Vector3(cos, sin, 0).applyQuaternion(body), d: gap - thick }, { n: new THREE.Vector3(0, 1, 0).applyQuaternion(body), d: -0.3 * long }];
+      swing.step(dt, long, felt.dv, felt.yaw, stops);
+      charm.o.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), swing.dir.clone().applyQuaternion(back)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2 - 0.3 + swing.twist));
+    }
+    if (rain <= 0.004) { for (const r of Object.values(runs)) r.dry(); return; }
+    // Weight and inertia in the frame of the vehicle: x forward, y up, z right; then along each pane, with the wind of the drive.
+    const f = new THREE.Vector3(-felt.acc.x, -9.81, -felt.acc.z).applyQuaternion(back), air = v.speed * Math.abs(v.speed);
+    runs.front.step(dt, f.z, -f.x * sin + f.y * cos + 0.07 * air);
+    runs.side.step(dt, f.x - 0.06 * air, f.y);
+    const rx = c.tail - c.back, ry = c.roof - c.belt, r = Math.hypot(rx, ry);
+    runs.rear.step(dt, f.z, (f.x * rx + f.y * ry) / r);
+  }
 
   /** `lit`: the instruments and the lamps are on. */
   update(dt: number, lit: boolean, rain: number, day: number): void {
@@ -253,9 +288,9 @@ export class Interior {
       n.now += (Math.min(1.03, value) - n.now) * Math.min(1, dt * 9);
       n.o.rotation.z = d.from - n.now * d.sweep;
     }
+    if (dt > 0 && !moto) this.shake(dt, rain);
     // The glass
     pane.uRain.value = rain;
-    pane.uSpeed.value = speed;
     pane.uDay.value = day;
     const w = pane.uWipe, T = pane.uTurn.value = rain > 0.55 ? 1.05 : 1.6;
     if (rain > 0.04 || w.value % T > dt * 1.5) w.value += dt; else w.value = 0;
