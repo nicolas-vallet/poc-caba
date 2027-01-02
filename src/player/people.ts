@@ -22,6 +22,8 @@ export interface Walker {
   edge: Edge; s: number; side: number; out: number; rest: number; down: number; push: [number, number]; flee: number;
   tint: number[];
   task: Task | null;
+  /** Somebody with a part to play: never leaves, and goes back to their place. */
+  stays?: boolean;
   /** Colour of the umbrella, or -1 for those who forgot it, and how far it is open. */
   brolly: number; open: number;
 }
@@ -148,6 +150,22 @@ export class People {
     w.flee = 1.6 + this.random();
   }
 
+  /** Somebody with a part to play waits at a place until they are let go. */
+  post(x: number, z: number, face: number, woman: boolean, tint: number[]): Walker {
+    this.escape(x, z, face, woman ? 1 : 0, tint);
+    const list = this.walkers[woman ? 1 : 0], w = list[list.length - 1];
+    Object.assign(w, { flee: 0, speed: 0, stays: true, task: { x, z, face, hail: false, there: true } });
+    return w;
+  }
+
+  /** Back to an ordinary life. */
+  dismiss(w: Walker): void {
+    w.stays = false;
+    const { x, z, heading } = w;
+    this.remove(w);
+    this.add(w, x, z, heading);
+  }
+
   /** Somebody gets off a bicycle, or is thrown from it with the velocity `thrown`. */
   dismount(kind: number, tint: number[], x: number, z: number, heading: number, thrown: [number, number] | null): void {
     this.escape(x, z, heading, kind, tint);
@@ -201,7 +219,7 @@ export class People {
     }
     Object.assign(w, { x, z, heading, speed: 0, down: 0, flee: 0, rest: 0, push: [0, 0], task: null });
     const list = this.walkers[this.kinds.get(w) ?? 0];
-    if (list.length >= People.MAX) list.shift();
+    if (list.length >= People.MAX) list.splice(list.findIndex((o) => !o.stays), 1);
     list.push(w);
   }
 
@@ -299,7 +317,7 @@ export class People {
     let shown = 0;
     this.walkers.forEach((list, kind) => {
       for (let n = 0; list.length < (kind > 1 ? 0 : Math.min(People.MAX, this.target / 2)) * (1 - 0.45 * this.rain) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
-      for (let i = list.length - 1; i >= 0; i--) if (Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);
+      for (let i = list.length - 1; i >= 0; i--) if (!list[i].stays && Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);
       for (const w of list) this.step(w, dt, player, fast);
       this.draw(kind, list);
       for (const w of list) if (w.open > 0.02 && w.down <= 0) this.cover(shown++, w);

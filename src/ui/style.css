@@ -36,6 +36,31 @@ meter { height: 10px; }
 #hint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); padding: 8px 14px; background: #11161cd9; border-radius: 6px; }
 #hint:empty { display: none; }
 
+#mission { position: absolute; right: 20px; top: 108px; width: 250px; padding: 10px 14px 11px; background: var(--plate); border: 2px solid var(--ink); border-left: 8px solid #e2492f; border-radius: 6px; font-size: 15px; }
+#mission strong, #mission span, #mission label { display: block; }
+#mission strong { font-size: 18px; }
+#left { margin-top: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#left.short { color: #ff7a66; }
+#load { margin-top: 6px; font-size: 14px; }
+#cargo { display: block; width: 100%; margin-top: 2px; }
+#speech, #failed { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); width: min(620px, calc(100vw - 40px)); padding: 14px 20px 16px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
+#speaker { color: var(--sun); }
+#speech p, #failed p { margin: 4px 0 8px; }
+#es { font-size: 19px; }
+#fr { color: #b9d6ef; }
+#speech button, #failed button, #menu button, #menu .button { display: inline-block; min-height: 44px; margin: 4px 6px 4px 0; padding: 9px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
+#speech button:hover, #failed button:hover, #menu button:hover, #menu .button:hover { background: #3c4753; }
+#menu button:focus-visible, #menu .button:focus-within { outline: 3px solid var(--sky); }
+#menu { position: fixed; inset: 0; overflow: auto; padding: 32px 20px; background: #0c1015d9; }
+#menu > div { max-width: 640px; margin: 0 auto; padding: 22px 28px 26px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
+#menu h2 { margin: 0; font-size: 30px; }
+#menu h3 { margin: 24px 0 4px; font-size: 19px; }
+#menu p { margin: 4px 0 10px; }
+#menu ul { margin: 12px 0; padding: 0; list-style: none; }
+#menu textarea { display: block; width: 100%; margin: 6px 0; padding: 10px; font: 14px/1.4 "Courier New", monospace; color: var(--ink); background: #1d242c; border: 1px solid #66717d; border-radius: 6px; resize: vertical; }
+#save-pick { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#menu-close { margin-top: 22px !important; }
+
 #plan { position: fixed; inset: 0; background: #1d2127; }
 #full { width: 100%; height: 100%; cursor: crosshair; display: block; }
 #plan p { position: absolute; left: 20px; top: 20px; max-width: 230px; margin: 0; padding: 8px 14px; background: var(--plate); border-radius: 6px; }

@@ -19,6 +19,8 @@ npm run build    # site statique dans dist/
 | Espace | sauter, frein à main |
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
+| E | parler à quelqu'un qui a du travail, continuer un dialogue |
+| P | partie : missions, sauvegarde, test de fluidité |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
 | H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
 | B | au volant d'une ambulance ou d'un camion de pompiers : gyrophare et sirène |
@@ -70,6 +72,18 @@ Le taximètre applique le tarif officiel (décret 373/26 de la Ville), dans `src
 La prise en charge (bajada de bandera) vaut 10 fichas, puis une ficha s'ajoute tous les 200 m ou par minute d'attente. Le barème se choisit d'après la date réelle, le jour ou la nuit d'après l'heure du jeu. Montants relevés dans la presse ([NotiTaxi](https://notitaxi.com/tarifa-del-taxi-en-caba-2026/), [iProfesional](https://www.iprofesional.com/negocios/464236-ciudad-prepara-fuerte-suba-en-taxis-de-cuanto-sera-bajada-de-bandera-y-ficha)) ; le [décret](https://boletinoficial.buenosaires.gob.ar/normativaba/norma/885043) confirme les dates, ses annexes chiffrées n'ont pas été lues. **Suppositions** : l'attente se compte sous 12 km/h, et chaque ficha suit l'heure à laquelle elle tombe. Le supplément pour bagages n'existe pas dans le jeu.
 
 La qualité d'image commence à « haute » et baisse d'elle-même si la machine ne suit pas, tant qu'on n'a pas choisi avec G.
+
+## Missions
+
+Les gens qui ont du travail sont des ronds rouges à lettre sur les cartes. On leur parle avec E, on accepte ou on refuse. Ils parlent l'espagnol de Buenos Aires, sous-titré en français. Pendant une mission, le plan ne téléporte plus, l'heure et le temps ne se changent plus à la main, et aucun incendie ne se déclare au hasard. Après un échec, on recommence au dernier point de reprise.
+
+**La entrega** : Beto, rue Yapeyú, confie un camion à livrer à Mirta derrière l'Abasto, en moins de 8 minutes. Chaque choc abîme la marchandise et réduit la paie, de 180.000 à 72.000 pesos. Refaire la mission rapporte moitié moins. Les lieux sont réels ; les personnages, l'histoire, la paie et la durée sont **inventés**.
+
+Une mission est un fichier de `src/missions/files/` : des lieux désignés par une rue, un coin et une distance, des personnages, des véhicules et des étapes (`board` monter, `drive` conduire, `talk` parler). Le format est décrit dans `src/missions/script.ts`. `npm test` vérifie que chaque nom existe, que chaque lieu est sur la carte et qu'un camion peut s'y rendre. Une nouvelle mission s'ajoute à la liste dans `src/main.ts`.
+
+La caisse, commune au taxi et aux missions, et les missions réussies sont gardées dans le navigateur. La touche P permet de les copier, de les télécharger et de les reprendre ailleurs.
+
+**Test de fluidité** (touche P) : même lieu, même heure et même temps, dans les trois qualités, pendant 40 secondes environ. Le résultat est un texte à copier. « Un poursuivant » est le coût de la physique d'un véhicule de plus, sans la réflexion de son conducteur, qui n'existe pas encore.
 
 ## Ce qui est réel, ce qui ne l'est pas
 
@@ -123,6 +137,7 @@ src/map/                  format des tuiles, projection, réseau de rues
 src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, météo, image finale
 src/vehicles/             caractéristiques, physique, modèles, dégâts, livrées, lignes de bus, circulation
 src/fire/                 combustibles, propagation, flammes et fumée, suie, sons, pompiers
+src/missions/             format, moteur et fichiers des missions
 src/taxi/                 tarif officiel, courses, taximètre à l'écran
 src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```
