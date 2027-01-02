@@ -555,7 +555,7 @@ export class People {
       w.s = progress(w.edge.pts, w.x, w.z);
       if (w.s >= w.edge.length - Math.max(1, Math.min(w.edge.twin.gate, w.edge.length * 0.45))) { this.turn(w, this.pavements.end({ edge: w.edge, side: w.side as 1 | -1 }), w.edge.twin, null); return pace; }
       // Now and then, a look at a window or at the telephone.
-      if (this.random() < dt * 0.005) w.rest = 3 + this.random() * 9;
+      if (this.random() < dt * 0.005 && this.height(w.x, w.z) > 0.05) w.rest = 3 + this.random() * 9;
       ({ x, z } = along(w.edge.pts, Math.min(w.edge.length, w.s + 2.2), w.side * (w.edge.road.width / 2 + w.out)));
     }
     if (Math.hypot(w.x - w.lx, w.z - w.lz) > 0.9) { w.lx = w.x; w.lz = w.z; w.lost = 0; } else if ((w.lost += dt) > 3) this.giveUp(w);

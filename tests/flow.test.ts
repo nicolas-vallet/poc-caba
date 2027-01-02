@@ -38,7 +38,8 @@ function watch(t: Town, seconds: number) {
     for (const w of walkers(t)) {
       if (w.down > 0 || w.flee > 0) continue;
       const at = t.city.net.nearest(w.x, w.z, (r) => r.cls !== 'service');
-      if (at && Math.hypot(at.x - w.x, at.z - w.z) < at.road.width / 2 - 0.3) { s.crossing++; if (!corners.some((c) => Math.hypot(c.x - w.x, c.z - w.z) < c.half + 8)) s.astray++; }
+      // A step off the kerb to let somebody pass is no crossing.
+      if (at && Math.hypot(at.x - w.x, at.z - w.z) < at.road.width / 2 - 0.8) { s.crossing++; if (!corners.some((c) => Math.hypot(c.x - w.x, c.z - w.z) < c.half + 8)) s.astray++; }
       if (w.rest > 0 || w.task || w.wait > 0) { was.delete(w); continue; }
       const p = was.get(w);
       s.walking++;
