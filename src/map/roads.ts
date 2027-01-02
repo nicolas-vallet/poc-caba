@@ -7,7 +7,15 @@ export interface Road {
   oneway: -1 | 0 | 1;
   pts: number[];
   length: number;
+  /** Protected cycle lane, on the left of traffic: see bikeSide. */
+  bike: boolean;
 }
+
+/** Width of a two-way cycle lane with its separator, m. */
+export const BIKE_LANE = 2.4;
+
+/** Side of the cycle lane: 1 to the right of the line's own direction, -1 to its left, 0 without one. */
+export const bikeSide = (r: Road): -1 | 0 | 1 => (r.bike ? (r.oneway === -1 ? 1 : -1) : 0);
 
 export interface RoadHit {
   road: Road;
@@ -26,10 +34,10 @@ export class RoadNetwork {
   private grid = new Map<string, number[]>();
 
   constructor(tuples: RoadTuple[]) {
-    this.roads = tuples.map(([cls, name, width, oneway, pts]) => {
+    this.roads = tuples.map(([cls, name, width, oneway, pts, bike]) => {
       let length = 0;
       for (let i = 2; i < pts.length; i += 2) length += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
-      return { cls, name, width, oneway, pts, length };
+      return { cls, name, width, oneway, pts, length, bike: bike === 1 };
     });
     this.roads.forEach((r, i) => {
       for (let k = 2; k < r.pts.length; k += 2) {

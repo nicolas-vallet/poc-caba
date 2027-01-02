@@ -11,11 +11,28 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .4em; margin-right:
 #street { display: block; font-size: 21px; line-height: 1.2; }
 #hood { font-size: 14px; color: #b9d6ef; }
 #clock { position: absolute; right: 20px; top: 20px; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000a; }
+#sky { position: absolute; right: 20px; top: 54px; text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000c; }
+#sky span { display: block; }
 #mini { position: absolute; left: 20px; bottom: 20px; width: 190px; height: 190px; border-radius: 50%; border: 3px solid var(--plate); }
 #ride { position: absolute; right: 24px; bottom: 20px; text-align: right; text-shadow: 0 1px 5px #000b; }
 #speed { font-size: 60px; line-height: 1; font-variant-numeric: tabular-nums; }
 #ride span { margin-left: 6px; }
 #ride em { display: block; font-style: normal; font-weight: 700; color: var(--sun); }
+#wear { display: block; width: 130px; margin: 6px 0 0 auto; }
+/* The "reloj" of the taxi, in red digits. */
+#taxi { position: absolute; right: 20px; top: 108px; width: 250px; padding: 10px 14px 11px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; font-size: 14px; }
+#taxi span { display: block; }
+#taxi span:empty { display: none; }
+#fare { display: block; margin-bottom: 4px; font: 700 30px/1.15 "Courier New", monospace; color: #ff5440; font-variant-numeric: tabular-nums; }
+#fare.free { color: #57e07e; }
+#dest { margin-top: 6px; font-weight: 700; font-size: 15px; }
+#mood { display: block; width: 100%; margin: 7px 0 3px; }
+#cash { margin-top: 4px; color: var(--sun); }
+#health { position: absolute; left: 50px; bottom: 218px; width: 130px; }
+meter { height: 10px; }
+#choice { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
+#choice button { min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
+#choice button:hover, #choice button:focus-visible { background: #3c4753; }
 #hint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); padding: 8px 14px; background: #11161cd9; border-radius: 6px; }
 #hint:empty { display: none; }
 

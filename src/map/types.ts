@@ -20,9 +20,11 @@ export interface BuildingData {
   /** 1 when the building is invented, in a block the sources leave empty. */
   syn?: 1;
   name?: string;
+  /** 1 when it belongs to a hospital. */
+  k?: 1;
 }
 
-export type FurnitureKind = 'bus' | 'light' | 'bench' | 'bin' | 'ecobici' | 'subte' | 'lamp';
+export type FurnitureKind = 'bus' | 'stop' | 'light' | 'bench' | 'bin' | 'ecobici' | 'lamp';
 
 export interface TileData {
   b?: BuildingData[];
@@ -32,7 +34,7 @@ export interface TileData {
   g?: Poly[];
   /** Ground cover: park, pitch, play, rail, path, water. */
   l?: Record<string, Poly[]>;
-  /** Trees: x, z, size %, 1 if mapped in the source. */
+  /** Trees of the city census: x, z, height in dm, kind of crown (see world/trees.ts). */
   t?: [number, number, number, number][];
   /** Zebra crossings: x, z, street angle in degrees, street width in cm. */
   x?: [number, number, number, number][];
@@ -44,10 +46,35 @@ export interface TileData {
   m?: Ring[];
   /** Street name plates: x, z, name, angle, name, angle. */
   c?: [number, number, string, number, string, number][];
+  /** Scenery: x, z, angle, kind (see world/decor.ts), details, 1 if invented. */
+  d?: [number, number, number, string, (string | number)?, 1?][];
+  /** Railings of the squares. */
+  v?: Ring[];
 }
 
-/** class, name, width, one-way (1 along, -1 against, 0 both), line in metres. */
-export type RoadTuple = [string, string, number, -1 | 0 | 1, number[]];
+/** class, name, width, one-way (1 along, -1 against, 0 both), line in metres, 1 if it has a protected cycle lane. */
+export type RoadTuple = [string, string, number, -1 | 0 | 1, number[], 1?];
+
+/** A hospital or clinic of the area. Name, address and buildings are real, the exact doors are not always. */
+export interface HospitalData {
+  name: string;
+  /** Name on the plan. */
+  short: string;
+  address: string;
+  run: 'city' | 'navy' | 'private';
+  /** Emergency ward: 1 known, 2 assumed, 0 none found in the sources. */
+  ward: 0 | 1 | 2;
+  /** In front of the main door. */
+  x: number;
+  z: number;
+  /** In front of the emergency door. */
+  gate?: [number, number];
+  /** Kerb painted for ambulances: middle, direction in degrees, places. */
+  bay?: [number, number, number, number];
+}
+
+/** A station of the fire brigade, which may be outside the zone. */
+export interface Station { name: string; address: string; x: number; z: number }
 
 export interface MapIndex {
   name: string;
@@ -60,4 +87,5 @@ export interface MapIndex {
   hood: number[][];
   limit: number[][];
   parks: number[][];
+  hospitals: HospitalData[];
 }

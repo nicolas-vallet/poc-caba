@@ -17,39 +17,118 @@ npm run build    # site statique dans dist/
 | Souris, molette | regarder, zoomer |
 | Maj | courir |
 | Espace | sauter, frein à main |
-| F | monter, descendre |
-| M | plan du quartier (un clic y téléporte) |
+| F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
+| 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
+| M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
+| H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
+| B | au volant d'une ambulance ou d'un camion de pompiers : gyrophare et sirène |
+| L | au volant d'un taxi : libre ou hors service |
 | T | avancer l'heure de 2 h |
+| C | changer le temps qu'il fait |
+| G | qualité d'image : basse, moyenne, haute |
 
-Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés dans les rues se conduisent aussi.
+Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo, ambulance, et le camion des bomberos quand il y a un incendie. Un de chaque attend au point de départ, devant le café Las Violetas (Rivadavia et Medrano). Les véhicules garés ou en circulation se conduisent aussi.
+
+Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
+
+Au klaxon, ceux qui précèdent accélèrent jusqu'à la limite (60 km/h en avenue, 40 en rue), se serrent et contournent ce qui bloque leur file s'il y a une autre voie. Ils ne grillent pas les feux et n'entrent pas dans un carrefour dont la sortie est pleine. Les autres conducteurs klaxonnent aussi, mais seulement derrière un véhicule arrêté sans raison, à deux au plus, et pas dans une file qui attend un feu. Les sons sont **calculés** par le jeu, sans enregistrement.
+
+Attendre à un arrêt fait venir un colectivo d'une des lignes qui le desservent. On y voyage assis, côté fenêtre ; la souris tourne la tête.
+
+Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuages, pluie, orage, puis pampero (vent froid du sud-ouest après l'orage) ou sudestada (vent du sud-est et longue pluie). La pluie mouille les rues, forme des flaques (surtout dans les caniveaux, le long des trottoirs) et réduit l'adhérence ; le vent penche les arbres et déporte surtout les deux-roues. Les éclairs sont supprimés si le système demande de réduire les animations.
+
+## Hôpitaux et ambulances
+
+Dix hôpitaux et cliniques sont sur le plan et la mini-carte (un H ; bord vert pour ceux qui ont une guardia) : Hospital Italiano, Sanatorio Güemes, Sanatorio Franchin, Hospital Naval, Hospital de Odontología Dueñas, Policlínico UOM, Clínica de la Ciudad, Sanatorio Dupuytren, Clínica San Jerónimo, Hospital de Asma y Alergia. Ramos Mejía et Durand, juste au-delà de la zone jouable, attendent un agrandissement. Après un accident mortel, on se réveille devant la guardia la plus proche.
+
+Les ambulances attendent devant l'Italiano et le Güemes, partent sur un appel, s'y arrêtent, puis reviennent. Trois circulent autour d'une guardia, une seule ailleurs. Gyrophare allumé, elles vont plus vite, passent les feux rouges quand le carrefour est libre, et les autres leur cèdent le passage. Elles se conduisent. Pour un futur mode secours, `src/vehicles/ambulances.ts` offre `send` (envoyer à un endroit), `bring` (ramener à un hôpital) et `closest` (hôpital le plus proche).
+
+## Feu et pompiers
+
+Chaque chose qui brûle a une réserve d'énergie, une puissance maximale, une vitesse de montée et un seuil d'inflammation (`src/fire/`). La chaleur rayonnée décroît avec la distance, le vent couche les flammes et attise, la pluie freine, le toit et les vitres d'un véhicule protègent d'abord l'intérieur.
+
+- **Allumage** : un choc violent sur un moteur déjà abîmé, un réservoir percé près d'une étincelle, un poteau électrique arraché, un moteur à bout de souffle que l'on force, ou de temps en temps un conteneur à déchets (fréquence **inventée**). Un petit choc sur une voiture saine ne l'allume jamais.
+- **Propagation** : aux véhicules, arbres, conteneurs, sacs, terrasses, abribus et commerces assez proches, et le long d'une traînée d'essence. À 50 cm, la voiture voisine s'enflamme au bout de 9 minutes de feu dans la simulation, contre 8 environ dans l'essai de référence ; de l'autre côté de la rue, jamais.
+- **Dégâts** : peinture grillée, pneus et vitres qui éclatent, carcasse affaissée, conteneurs fondus, arbres nus, chaussée et façades noircies. Les murs des immeubles ne s'effondrent pas.
+- **Fin** : le feu meurt quand il n'a plus de combustible. Une voiture seule brûle 44 minutes, soit moins de 4 minutes de jeu ; entourée de choses inflammables, elle les allume et l'incendie dure.
+- **Pompiers** : un passant appelle, l'engin part de la vraie caserne la plus proche, deux lances de 475 L/min refroidissent le foyer. Arrêter l'eau trop tôt laisse repartir le feu. Un grand incendie fait venir un second engin.
+- **Gens** : les conducteurs s'arrêtent et sortent, les passants fuient ou regardent de loin, la circulation évite la rue. Le joueur se brûle s'il approche trop.
+
+Le feu va **12 fois plus vite** que dans la réalité (`PACE` dans `fuels.ts`), comme les journées du jeu. Sources : puissance moyenne de 4,15 MW au plus fort sur 148 essais de voitures ([Fire Technology, 2025](https://link.springer.com/article/10.1007/s10694-025-01701-5)) ; seuils d'inflammation et distance entre voitures, rapport BRANZ SR 255.
+
+## Chauffeur de taxi
+
+Au volant d'un taxi, des passants au bord du trottoir lèvent le bras (flèche jaune, point jaune sur la mini-carte). S'arrêter près de l'un d'eux le fait monter ; il donne un carrefour ou un lieu réel du quartier, et le chemin qui respecte les sens uniques se dessine sur les cartes. S'arrêter dans le cercle jaune fait payer la course. Les chocs et les longs détours usent la patience du client : à bout, il descend sans payer. La caisse est gardée dans le navigateur.
+
+Le taximètre applique le tarif officiel (décret 373/26 de la Ville), dans `src/taxi/fare.ts` :
+
+| | Jour (6 h à 22 h) | Nuit (22 h à 6 h) |
+| --- | --- | --- |
+| Depuis le 1/11/2026 | ficha $ 255, prise en charge $ 2.550 | ficha $ 306, prise en charge $ 3.060 |
+| À partir du 1/2/2027 | ficha $ 310, prise en charge $ 3.100 | ficha $ 372, prise en charge $ 3.720 |
+
+La prise en charge (bajada de bandera) vaut 10 fichas, puis une ficha s'ajoute tous les 200 m ou par minute d'attente. Le barème se choisit d'après la date réelle, le jour ou la nuit d'après l'heure du jeu. Montants relevés dans la presse ([NotiTaxi](https://notitaxi.com/tarifa-del-taxi-en-caba-2026/), [iProfesional](https://www.iprofesional.com/negocios/464236-ciudad-prepara-fuerte-suba-en-taxis-de-cuanto-sera-bajada-de-bandera-y-ficha)) ; le [décret](https://boletinoficial.buenosaires.gob.ar/normativaba/norma/885043) confirme les dates, ses annexes chiffrées n'ont pas été lues. **Suppositions** : l'attente se compte sous 12 km/h, et chaque ficha suit l'heure à laquelle elle tombe. Le supplément pour bagages n'existe pas dans le jeu.
+
+La qualité d'image commence à « haute » et baisse d'elle-même si la machine ne suit pas, tant qu'on n'a pas choisi avec G.
 
 ## Ce qui est réel, ce qui ne l'est pas
 
 | Élément | Origine |
 | --- | --- |
 | Tracé, nom, classe et sens des rues, voies ferrées, parcs | OpenStreetMap, via Overture Maps |
-| Passages piétons, feux, arrêts de bus, stations Ecobici, bouches de subte | OpenStreetMap (position ramenée au trottoir le plus proche) |
-| Emprise au sol des bâtiments | Google Open Buildings, OpenStreetMap, Microsoft |
+| Bouches et ascenseurs de subte, vados, paradas de taxi, points et conteneurs verts, panneaux d'affichage, statues et fontaines | Jeux de données de la Ville ; position ramenée au trottoir ou à la pelouse la plus proche. Les codes CPM et PPL du mobilier urbain sont **lus** comme panneau d'affichage et écran lumineux. L'allure des œuvres d'art est **inventée** |
+| Pistes cyclables protégées | Réseau de la Ville, 14,6 km ; placées à gauche du sens de circulation (**supposé**). Celles des avenues ne sont pas dessinées |
+| Grilles des places, terrains de jeu et de sport | OpenStreetMap pour l'emplacement ; jeux, bancs et lignes **inventés** |
+| Hôpitaux : nom, adresse, bâtiment | OpenStreetMap, Overture et la Ville. Guardia attestée pour l'Italiano (Gascón 450) et le Güemes (Acuña de Figueroa 1240), **supposée** pour le Franchin et le Naval. Le Güemes prend les 21 étages relevés à ses portes, sur toute son emprise (**approximatif**) ; son héliport est réel |
+| Portes, enseignes des hôpitaux, places d'ambulances | **Inventées**, près de l'adresse réelle |
+| Casernes des bomberos : nom, adresse, position | Jeu de données de la Ville (7 casernes autour d'Almagro). L'engin part de la plus proche ; son temps de trajet est **raccourci** |
+| Feu : puissance, durée, seuils d'inflammation | Ordres de grandeur d'essais publiés pour les voitures ; **estimés** pour les autres véhicules, les arbres, le mobilier et les commerces (`src/fire/fuels.ts`) |
+| Camion et équipement des bomberos, nombre de sapeurs, composition du mobilier qui brûle | **Inventés** ; gyrophares rouges, comme le veut la loi 24.449 (art. 32) |
+| Ambulances | Gabarit d'une Mercedes-Benz Sprinter, modèle que la Ville emploie ; gyrophares verts, comme le veut la loi 24.449 (art. 32). Livrées et trajets **inventés** |
+| Terrasses, potelets, arceaux, poteaux et câbles, poubelles, fresques, affiches, pots de fleurs, linge | **Inventés** (6e valeur à 1 dans la liste `d` des tuiles) |
+| Passages piétons, feux, stations Ecobici | OpenStreetMap (position ramenée au trottoir le plus proche) |
+| Lignes de colectivos : numéros, tracés, ordre et place des arrêts | Horaires officiels (GTFS, Ville de Buenos Aires), **état de 2019** : 45 lignes, 85 tracés, 294 arrêts. Deux tracés (ligne 2 vers Lomas del Mirador, ligne 15 vers Valentín Alsina) sont écartés, car des sens de rue ont changé |
+| Couleurs des lignes | Deux couleurs par ligne, d'après leur fiche sur Wikipédia en espagnol ; **inventées** pour les lignes 96, 106, 112, 151 et 181, sans fiche exploitable. Le 165 reprend celles du 164. La disposition des bandes est **générique** |
+| Bas de caisse bleu des lignes internes à la Ville | Règle réelle de 2025 (résolution 4/SECT/25) ; teinte approchée |
+| Fréquence des colectivos | Lignes plus ou moins fréquentes selon les horaires ; heures de passage **inventées** |
+| Emprise au sol des bâtiments | Google Open Buildings, OpenStreetMap, Microsoft ; 1 578 contours vus du ciel débordaient sur la rue et ont été **rognés** |
 | Enseignes des commerces | Overture Places, placées sur la façade la plus proche |
-| Largeur des chaussées | **Estimée** d'après la distance mesurée entre façades opposées, sinon valeur par type de rue |
-| Hauteur des bâtiments | **Estimée** sauf pour 167 bâtiments (`est: 1` dans les tuiles) |
-| Bâtiments des îlots vides dans les sources | **Inventés**, environ 1 500 sur 17 000 (`syn: 1`) |
-| Arbres | **Inventés** pour la plupart, seuls quelques-uns sont cartographiés |
-| Dessin des façades, relief (sol plat), tranchée du Sarmiento (voies au niveau du sol) | **Simplifiés** |
-
-La Ville publie des données ouvertes plus précises, dont les hauteurs (« Tejido urbano ») et l'arbolado : <https://data.buenosaires.gob.ar>. C'est la prochaine amélioration logique de la fidélité.
+| Arbres : position, espèce, hauteur | Recensement de l'arbolado de la Ville (rues 2017-2018, parcs), environ 12 000 |
+| Nombre d'étages | Relevé d'usage du sol de la Ville (2022-2024) pour 7 845 bâtiments sur 18 526, **estimé** pour les autres (`est: 1` dans les tuiles) |
+| Largeur des chaussées | Mesurée entre les îlots officiels, moins les trottoirs du recensement, pour 783 tronçons sur 938, sinon **estimée** |
+| Contour des bâtiments absents des sources | **Inventé** pour 2 083 bâtiments (`syn: 1`), sur des parcelles réelles |
+| Lampadaires | Position **inventée** ; lumière blanche, comme les LED de la Ville |
+| Modèles de véhicules | **Inventés**, sans marque ; cotes et masses plausibles |
+| Masse et résistance du mobilier, des arbres et des clôtures | Ordres de grandeur **estimés** par type d'objet (`src/world/stuff.ts`), pas des mesures faites à Almagro |
+| Autres véhicules et passants | **Inventés** ; ils suivent les vrais sens uniques et les feux cartographiés, dont les durées sont inventées |
+| Clients de taxi | **Inventés** ; destinations réelles (carrefours, stations de subte, grands lieux du quartier), tarif officiel |
+| Textures, dessin des façades, vitrines, balcons | **Inventés** (générés par le jeu, pas de photos) |
+| Températures | Normales de janvier de l'Observatorio Central (1991-2020) : 20,2 °C au plus bas, 30,1 °C au plus haut ; l'effet de chaque temps est **inventé** |
+| Météo | Types de temps et origine des vents réels ; durée, force et fréquence **inventées** (il pleut bien plus souvent que dans la réalité) |
+| Relief (sol plat), tranchée du Sarmiento (voies au niveau du sol) | **Simplifiés** |
 
 ## Organisation
 
 ```
 tools/fetch_overture.py   télécharge les données brutes d'une zone
+tools/fetch_city.py       télécharge les données ouvertes de la Ville
+tools/extract_buses.py    tire des horaires officiels les lignes qui traversent la zone
 tools/build_map.py        en fait des tuiles de 250 m dans public/map/
+tools/decor.py            place le décor des rues et des places
+tools/hospitals.py        hôpitaux : bâtiments, portes, places d'ambulances
+tools/fire_stations.py    casernes de pompiers autour de la zone
 tools/areas.json          zones : nom, emprise, point de départ
 src/map/                  format des tuiles, projection, réseau de rues
-src/world/                chargement des tuiles, maillages, collisions, ciel
-src/vehicles/             caractéristiques, physique, modèles, stationnement
-src/player/ src/ui/       piéton, mini-carte et plan
+src/world/                chargement des tuiles, maillages, collisions, ciel, matières, lumières, arbres, météo, image finale
+src/vehicles/             caractéristiques, physique, modèles, dégâts, livrées, lignes de bus, circulation
+src/fire/                 combustibles, propagation, flammes et fumée, suie, sons, pompiers
+src/taxi/                 tarif officiel, courses, taximètre à l'écran
+src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```
+
+Le mobilier percuté suit une vraie mécanique (`src/world/rigid.ts` pour les solides, `src/world/props.ts` pour les chocs). Ce qui est posé glisse, bascule et se vide. Ce qui est fixé tient tant que l'énergie du choc reste sous la résistance de sa fixation, puis s'arrache en absorbant cette énergie. Le véhicule et les passants reçoivent exactement l'impulsion inverse : c'est elle qui fait les dégâts. Seuls les bâtiments, les bouches de subte, leurs ascenseurs, la fontaine, le monument, le grand mât et le point vert ne bougent jamais. Une tuile quittée puis rechargée retrouve son état d'origine.
+
+Aucune image n'est téléchargée : les textures (2048 × 2048) sont calculées par la carte graphique au démarrage (`src/world/forge.ts`). Tout l'éclairage public est peint dans une seule texture vue de dessus (`src/world/lamps.ts`), que chaque matière lit. Une seconde vue de dessus (`src/world/streetMap.ts`) donne au sol la place des trottoirs et la hauteur des maisons, pour placer les flaques et leurs reflets.
 
 Seules les tuiles proches du joueur sont chargées : agrandir la zone n'alourdit pas le rendu.
 
@@ -58,11 +137,13 @@ Seules les tuiles proches du joueur sont chargées : agrandir la zone n'alourdit
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/fetch_overture.py --area almagro --out data/raw/almagro
-.venv/bin/python tools/build_map.py --area almagro --raw data/raw/almagro --out public/map/almagro
+.venv/bin/python tools/fetch_city.py --out data/raw/ciudad
+.venv/bin/python tools/extract_buses.py --gtfs data/raw/ciudad/gtfs.zip --area almagro --out data/raw/ciudad/buses.json
+.venv/bin/python tools/build_map.py --area almagro --raw data/raw/almagro --city data/raw/ciudad --out public/map/almagro
 ```
 
 Pour un autre quartier, ajouter une entrée dans `tools/areas.json`, générer ses tuiles, puis changer le dossier chargé dans `src/main.ts`.
 
 ## Licences des données
 
-© les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), [Overture Maps Foundation](https://docs.overturemaps.org/attribution/), Google Open Buildings (CC BY 4.0), Microsoft Building Footprints (ODbL). Les tuiles de `public/map/` en dérivent et restent sous ODbL.
+© les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), [Overture Maps Foundation](https://docs.overturemaps.org/attribution/), Google Open Buildings (CC BY 4.0), Microsoft Building Footprints (ODbL), [Buenos Aires Data](https://data.buenosaires.gob.ar) (Gobierno de la Ciudad de Buenos Aires). Les tuiles de `public/map/` en dérivent et restent sous ODbL.
