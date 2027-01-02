@@ -212,6 +212,23 @@ export class Fleet {
     }
   }
 
+  /** Plain bodies for a small picture, such as a mirror, and none further than `far`. Returns what puts all back. */
+  thin(x: number, z: number, far: number): () => void {
+    const undo: (() => void)[] = [];
+    for (const v of this.all) {
+      const m = v.mesh;
+      if (!m.visible) continue;
+      if (Math.hypot(v.x - x, v.z - z) > far) { m.visible = false; undo.push(() => { m.visible = true; }); continue; }
+      const was = m.geometry, glass = m.getObjectByName('glass');
+      if (was === m.userData.far) continue;
+      const seen = !!glass?.visible;
+      m.geometry = m.userData.far;
+      if (glass) glass.visible = false;
+      undo.push(() => { m.geometry = was; if (glass) glass.visible = seen; });
+    }
+    return () => { for (const f of undo) f(); };
+  }
+
   /** Keeps a person (a circle) out of every vehicle around. */
   push(x: number, z: number, r: number): [number, number] | null {
     let px = x, pz = z;

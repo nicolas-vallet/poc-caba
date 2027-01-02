@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** Half angle of the look backwards, in width. */
-const HALF = (30 * Math.PI) / 180, WIDE = 768, HIGH = 320;
+const HALF = (30 * Math.PI) / 180, WIDE = 576, HIGH = 240;
 
 /** What happens behind, drawn once for all the mirrors of the vehicle: each shows its own part. */
 export class RearView {
@@ -9,20 +9,26 @@ export class RearView {
   readonly camera = new THREE.PerspectiveCamera((Math.atan((Math.tan(HALF) * HIGH) / WIDE) * 360) / Math.PI, WIDE / HIGH, 0.3, 170);
   /** Glass of a mirror; a light tint, as real ones have. */
   readonly material = new THREE.MeshBasicMaterial({ map: this.target.texture, color: 0xdfe8ec, side: THREE.DoubleSide });
+  /** Set by a mirror that is drawn: nothing is done while the driver looks elsewhere. */
+  seen = true;
   private turn = 0;
 
-  /** `hidden` is what the mirrors must not show: the vehicle itself. One picture in `every` is drawn. */
-  render(r: THREE.WebGLRenderer, scene: THREE.Scene, hidden: THREE.Object3D[], x: number, y: number, z: number, heading: number, every: number): void {
-    if (++this.turn % every) return;
+  /** `hidden` is what the mirrors must not show: the vehicle itself. One picture in `every` is drawn,
+   *  of what `thin` leaves: it makes the street plainer, and returns what puts it back. */
+  render(r: THREE.WebGLRenderer, scene: THREE.Scene, hidden: THREE.Object3D[], x: number, y: number, z: number, heading: number, every: number, thin: () => () => void): void {
+    if (++this.turn % every || !this.seen) return;
+    this.seen = false;
     const c = this.camera, was = hidden.map((o) => o.visible), before = r.getRenderTarget(), shadows = r.shadowMap.autoUpdate;
     c.position.set(x, y, z);
     c.lookAt(x - Math.cos(heading), y - 0.05, z - Math.sin(heading));
     hidden.forEach((o) => (o.visible = false));
     r.shadowMap.autoUpdate = false;
+    const back = thin();
     r.setRenderTarget(this.target);
     r.clear();
     r.render(scene, c);
     r.setRenderTarget(before);
+    back();
     r.shadowMap.autoUpdate = shadows;
     hidden.forEach((o, i) => (o.visible = was[i]));
   }

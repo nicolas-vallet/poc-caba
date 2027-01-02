@@ -731,6 +731,7 @@ async function start(): Promise<void> {
       law.update(dt, { x: at.x, z: at.z, vehicle: riding });
       people.out = nightlife(sky.hour);
       people.time = sky.time;
+      people.mirror = interior && interior.vehicle.kind !== 'bici' ? interior.vehicle : null;
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close, [...traffic.cars, ...cyclists.list.map((c) => c.v), ...(riding ? [riding] : [])]);
       life.update(dt, at.x, at.z, people.everybody(), riding ? null : player, fleet.close);
       job.update(dt, sky.hour);
@@ -829,7 +830,7 @@ async function start(): Promise<void> {
         trip: v.ran / 1000, meter: v.kind === 'taxi' && !seat && job.meter ? String(Math.round(job.meter.total)) : !seat && job.taxi && !job.on ? 'FUERA' : seat ? 'OCUPADO' : 'LIBRE',
         alarms: [...(fires.burning(v) ? ['¡FUEGO!'] : []), ...(v.damage.health <= 0 ? ['MOTOR PARADO'] : v.damage.health < 0.35 ? ['MOTOR'] : [])],
       }));
-      if (v.kind !== 'bici') rear.render(renderer, scene, [h, falling.group], v.x + c * e[0], h.getWorldPosition(new THREE.Vector3()).y + Math.min(1.6, e[1]), v.z + s * e[0], v.heading, picture.quality === 'haute' ? 2 : 3);
+      if (v.kind !== 'bici') rear.render(renderer, scene, [h, falling.group], v.x + c * e[0], h.getWorldPosition(new THREE.Vector3()).y + Math.min(1.6, e[1]), v.z + s * e[0], v.heading, picture.quality === 'haute' ? 3 : 4, () => { const undo = [city.thin(v.x, v.z), fleet.thin(v.x, v.z, 110), people.thin()]; return () => undo.forEach((f) => f()); });
     }
     picture.render(dt);
   };

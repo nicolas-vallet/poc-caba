@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cabOf, hides } from '../src/interior/cab';
 import { Law } from '../src/law/law';
 import { RoadNetwork } from '../src/map/roads';
-import { People } from '../src/player/people';
+import { People, shows } from '../src/player/people';
 import { occupants, specOf } from '../src/vehicles/models';
 import type { VehicleKind } from '../src/vehicles/specs';
 import { StreetGraph } from '../src/vehicles/graph';
@@ -36,6 +36,16 @@ describe('the cabin', () => {
       expect(hides(c, c.eye[0], c.eye[1], -c.base)).toBe(true);
       expect(hides(c, spec.length / 2 - 0.2, 0.7, 0)).toBe(false);
       expect(hides(c, c.mirrors[0], c.mirrors[1], c.mirrors[2])).toBe(false);
+    }
+  });
+});
+
+describe('the mirrors', () => {
+  it('show who is behind, not who is ahead, beside or far', () => {
+    for (const heading of [0, 1, -2.5]) {
+      const c = Math.cos(heading), s = Math.sin(heading), at = (ahead: number, right: number) => shows({ x: 50, z: 80, heading }, 50 + c * ahead - s * right, 80 + s * ahead + c * right);
+      expect([at(-20, 0), at(-20, 8), at(-20, -8), at(-3, 3)]).toEqual([true, true, true, true]);
+      expect([at(10, 0), at(0, 12), at(-70, 0), at(-10, 20)]).toEqual([false, false, false, false]);
     }
   });
 });

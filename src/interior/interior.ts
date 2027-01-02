@@ -162,6 +162,7 @@ export class Interior {
   private mirror(w: number, h: number, at: THREE.Matrix4, a0: number, a1: number, up: number, parent: THREE.Object3D = this.group, round?: number): void {
     const o = new THREE.Mesh(this.rear.glass(w, h, a0, a1, up, round), this.rear.material);
     o.applyMatrix4(at);
+    o.onBeforeRender = () => { this.rear.seen = true; };
     parent.add(o);
   }
 

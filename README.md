@@ -49,7 +49,7 @@ V change de vue à pied, au volant, et comme client d'un taxi ou d'un colectivo.
 
 Chaque véhicule a son habitacle (`src/interior/`), construit aux cotes de sa carrosserie : tableau de bord, aiguilles qui suivent la vitesse et le régime, écran avec le vrai plan des rues, radio, sièges, ceintures, portières, mains du joueur sur le volant ou le guidon. Les rétroviseurs montrent ce qui se passe derrière. La pluie ruisselle sur les vitres et les essuie-glaces la chassent ; un pare-brise abîmé se fend. Les matières (cuir, tissu, moquette, métal brossé, bois) sont calculées par le jeu. Une voiture sur deux environ roule avec un ou plusieurs passagers.
 
-Le détail n'existe que pour le véhicule où l'on est : environ 240 000 triangles, retirés en sortant.
+Le détail n'existe que pour le véhicule où l'on est : environ 240 000 triangles, retirés en sortant. Les rétroviseurs se contentent d'une rue simplifiée (arbres et véhicules sommaires, seulement les passants de derrière), redessinée une image sur trois en qualité haute, une sur quatre sinon, et jamais quand on ne les regarde pas.
 
 ## Garages et banques
 

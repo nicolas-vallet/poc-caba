@@ -124,10 +124,19 @@ export function dress(random: () => number): number[] {
   return [TOPS, BOTTOMS, SKINS, HAIRS].map((l) => l[Math.floor(random() * l.length)]);
 }
 
+/** Does the point show in the mirrors of a vehicle: behind it, within 55 m, not too far to the side? */
+export function shows(m: { x: number; z: number; heading: number }, x: number, z: number): boolean {
+  const c = Math.cos(m.heading), s = Math.sin(m.heading), back = (m.x - x) * c + (m.z - z) * s, side = Math.abs((z - m.z) * c - (x - m.x) * s);
+  return back > -1 && back < 55 && side < back * 0.62 + 2;
+}
+
 /** Pedestrians on the pavements: one draw call for each of three figures, moved in the shader. */
 export class People {
   readonly group = new THREE.Group();
   target = 110;
+  /** Where a driver with mirrors sits: those who show in them are then drawn first. */
+  mirror: { x: number; z: number; heading: number } | null = null;
+  private behind = [0, 0, 0];
   /** Share of them who are out at this hour, 0 … 1. */
   out = 1;
   /** 0 dry … 1 downpour: umbrellas open, the others hurry, and fewer go out. */
@@ -629,7 +638,20 @@ export class People {
     });
   }
 
-  private draw(kind: number, list: Walker[]): void {
+  /** Only those who show in the mirrors. Returns what puts the others back. */
+  thin(): () => void {
+    const was = this.crowds.map((c) => c.mesh.count);
+    if (this.mirror) this.crowds.forEach((c, k) => { c.mesh.count = Math.min(was[k], this.behind[k]); });
+    return () => this.crowds.forEach((c, k) => { c.mesh.count = was[k]; });
+  }
+
+  private draw(kind: number, all: Walker[]): void {
+    let list = all;
+    if (this.mirror) {
+      const seen = all.filter((w) => shows(this.mirror!, w.x, w.z));
+      this.behind[kind] = seen.length;
+      list = [...seen, ...all.filter((w) => !seen.includes(w))];
+    }
     const crowd = this.crowds[kind], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     list.forEach((w, i) => crowd.set(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z) + (w.wound?.lift ?? 0), w.z), q.setFromAxisAngle(up, -w.heading), one),
       [w.phase, Math.min(1.25, w.speed / 1.5), w.wound?.lift ? 3 : w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : w.task?.there ? (w.task.hail ? -1 : w.task.phone ? -2 : 0) : 0, w.tall + (w.open > 0.02 && w.down <= 0 ? 5 : 0)], w.tint));

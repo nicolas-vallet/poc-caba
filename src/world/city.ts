@@ -53,6 +53,17 @@ export class City {
     this.group.add(base0);
   }
 
+  /** Plain shapes for a small picture seen from (x, z), such as a mirror: no grass, simple trees, little furniture. Returns what puts all back. */
+  thin(x: number, z: number): () => void {
+    const turned: THREE.Object3D[] = [], set = (o: THREE.Object3D, on: boolean) => { if (o.visible !== on) { o.visible = on; turned.push(o); } };
+    for (const t of this.tiles.values()) {
+      for (const o of t.mesh.near) set(o, false);
+      for (const o of t.mesh.far) set(o, true);
+      for (const o of t.mesh.small) if (Math.hypot(o.x - x, o.z - z) > t.mesh.reach + 22) set(o.object, false);
+    }
+    return () => { for (const o of turned) o.visible = !o.visible; };
+  }
+
   static async load(base: string): Promise<City> {
     const get = async (f: string) => {
       const r = await fetch(`${base}/${f}`);
