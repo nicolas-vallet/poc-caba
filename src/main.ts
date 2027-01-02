@@ -33,6 +33,7 @@ import { Traffic } from './vehicles/traffic';
 import { City } from './world/city';
 import { Effects } from './world/effects';
 import { night, prepareMaterials } from './world/materials';
+import { Life } from './world/life';
 import { Picture, QUALITIES } from './world/picture';
 import { Precipitation } from './world/precipitation';
 import { Sky } from './world/sky';
@@ -61,7 +62,7 @@ async function start(): Promise<void> {
   const ambulances = new Ambulances(graph, fleet, traffic, city.index.hospitals);
   const effects = new Effects();
   const horns = new Horns();
-  traffic.onHonk = (v, long) => { if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 140) horns.blow(v, long ? 0.8 : 0.28); };
+  traffic.onHonk = (v, long) => { if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 140) horns.blow(v, long ? 0.8 : 0.28); life.noise(v.x, v.z, 9); };
   const { weather } = sky, falling = new Precipitation((x, z) => city.height(x, z));
   fleet.air = (speed) => ({ grip: weather.grip(speed), windX: weather.windX, windZ: weather.windZ });
   fleet.keepClear = (x, z) => missions.reserved(x, z) || network.stops.some((s) => Math.abs(s.x - x) < 15 && Math.abs(s.z - z) < 15 && Math.hypot(s.x - x, s.z - z) < 15);
@@ -78,6 +79,10 @@ async function start(): Promise<void> {
     fleet.settle(v);
     if (fleet.all.has(v)) props.topple(v);
   };
+  const life = new Life(graph, {
+    height: (x, z) => city.height(x, z), push: (x, z, r) => city.collision.push(x, z, r), clear: (ax, az, bx, bz) => city.collision.sight(ax, 1.2, az, bx, 1.2, bz) === 1,
+    trees: (x, z, r) => city.props.around(x, z, r).filter((p) => p.kind === 'tree'),
+  });
   people.push = (x, z, r) => {
     const a = city.collision.push(x, z, r), b = props.push(x + (a?.[0] ?? 0), z + (a?.[1] ?? 0), r);
     return a && b ? [a[0] + b[0], a[1] + b[1]] : a ?? b;
@@ -106,6 +111,7 @@ async function start(): Promise<void> {
     traffic.buses = Math.round(q.cars / 5);
     people.target = q.people;
     cyclists.target = q.bikes;
+    life.density = q.effects ? 1 : 0.5;
     falling.density = q.effects ? 1 : 0.5;
     flames.density = q.effects ? 1 : 0.6;
   };
@@ -147,7 +153,7 @@ async function start(): Promise<void> {
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 70, 0.5, 0.7, 1.3);
-  scene.add(city.group, fleet.group, traffic.group, people.group, cyclists.group, effects.group, falling.group, flames.group, brigade.group, taxi.group, errand.group, props.group, player.figure.group, beam, beam.target);
+  scene.add(city.group, fleet.group, traffic.group, people.group, cyclists.group, effects.group, falling.group, flames.group, brigade.group, life.group, taxi.group, errand.group, props.group, player.figure.group, beam, beam.target);
   picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
@@ -360,6 +366,7 @@ async function start(): Promise<void> {
   };
   fleet.onCrash = (v, x, z, dv) => {
     effects.crash(x, 0.6, z, dv);
+    life.noise(x, z, 30);
     fires.jolt(v, dv, x, z);
     if (v === riding && !seat) player.health = Math.max(0.02, player.health - Math.max(0, dv - 6) * 0.03);
     if (v === riding && !seat) job.shock(dv);
@@ -537,7 +544,7 @@ async function start(): Promise<void> {
     // The horn sounds as long as the key is down; those in front hurry.
     const horn = playing && !planOpen && riding && !seat && player.health > 0 && (input.held('KeyH') || input.hit('KeyH')) ? riding : null;
     horns.hold(horn);
-    if (horn) traffic.honk(horn);
+    if (horn) { traffic.honk(horn); life.noise(horn.x, horn.z, 16); }
     input.endFrame();
     if (!planOpen) traces(dt);
     if (playing && !planOpen) scald(dt);
@@ -580,6 +587,7 @@ async function start(): Promise<void> {
       brigade.update(dt, at.x, at.z);
       ambulances.update(dt, at.x, at.z);
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
+      life.update(dt, at.x, at.z, people.everybody(), riding ? null : player, fleet.close);
       job.update(dt, sky.hour);
       if (playing && !bench) missions.update(dt, self());
     }
@@ -651,8 +659,8 @@ async function start(): Promise<void> {
     }
     effects.wind.x = weather.windX;
     effects.wind.z = weather.windZ;
-    falling.update(planOpen ? 0 : dt, weather, sky.day, sky.flash, camera, renderer.domElement.height, riding);
-    effects.update(dt, renderer.domElement.height);
+    falling.update(planOpen ? 0 : dt, weather, sky.day, sky.flash, camera, picture.height, riding);
+    effects.update(dt, picture.height);
     flames.update(planOpen ? 0 : dt, fires, brigade.jets, camera);
     soot.update(dt, fires, at.x, at.z);
     horns.update(camera);
@@ -671,7 +679,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, camera, player, board, get seat() { return seat; }, job, missions, saved, menu, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, life, camera, player, board, get seat() { return seat; }, job, missions, saved, menu, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

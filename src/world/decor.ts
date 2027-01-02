@@ -3,61 +3,18 @@ import { bikeSide, bikeWidth, type Road, type RoadNetwork, walkLine } from '../m
 import type { TileData } from '../map/types';
 import { crowdGeometry } from '../player/body';
 import { banner, type Cell, label, picture } from './art';
+import { EXTRAS, extra, parasol, sized, struts } from './extras';
 import { MeshBuilder } from './geometry';
 import { EMIT } from './materials';
 import type { Piece } from './props';
+import { BRONZE, chair, Kit, MARBLE, METAL, type Model, panel, plant, STEEL, STONE, wheel, WOOD } from './kit';
 import { STUFF } from './stuff';
-
-/** Painted solids, and pictures that share the sheet of art.ts. */
-export class Kit {
-  /** Where the separate things of a model begin: the chairs around a table. */
-  readonly marks: { kind: string; x: number; z: number; solid: number; art: number }[] = [];
-  constructor(readonly solid = new MeshBuilder(), readonly art = new MeshBuilder()) {}
-  mark(kind: string, x: number, z: number): void { this.marks.push({ kind, x, z, solid: this.solid.size, art: this.art.size }); }
-}
 
 /** An obstacle: x, z, radius. */
 type Block = (x: number, z: number, r: number) => void;
 /** Something that can be knocked over: kind (see stuff.ts), place, angle, what draws it, its obstacles for people on foot. */
 export type Put = (kind: string, x: number, y: number, z: number, a: number, pieces: Piece[], rounds: [number, number, number][], wires?: Piece[]) => void;
 type Scenery = NonNullable<TileData['d']>[number];
-
-interface Model {
-  draw: (k: Kit, n: number) => void;
-  /** Number of different versions. */
-  versions?: number;
-  /** Obstacles: along, towards the street, radius. */
-  solid?: [number, number, number][];
-  /** Small things are drawn only around the player. */
-  small?: boolean;
-  /** Lies on the ground: does not follow the height of the pavement. */
-  flat?: boolean;
-}
-
-/** Upright picture centred on (x, z) in the frame of the model, facing `turn` from +z. */
-function panel(b: MeshBuilder, x: number, y: number, z: number, w: number, h: number, turn: number, cell: Cell, glow = 0, flap: [number, number] = [0, 0], rough = 0.6): void {
-  const nx = Math.sin(turn), nz = Math.cos(turn), rx = (nz * w) / 2, rz = (-nx * w) / 2, [u0, v0, u1, v1] = cell;
-  for (const [s, t] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) {
-    b.pos.push(x + rx * s, y + h * t, z + rz * s);
-    b.nor.push(nx, 0, nz);
-    b.uv.push(s < 0 ? u0 : u1, t ? v1 : v0);
-    b.col.push(1, 1, 1);
-    b.surf.push(rough, s < 0 ? flap[0] : flap[1], glow);
-  }
-}
-
-const METAL = 0x3a3f43, STEEL = 0x8f979b, WOOD = 0x8a6138, STONE = 0xb9b2a4, BRONZE = 0x5b5238, MARBLE = 0xd9d4c8;
-const GREENS = [0x3f6b2c, 0x527d35, 0x2f5a2a, 0x6a8a3a];
-
-/** Clump of leaves and flowers. */
-function plant(b: MeshBuilder, x: number, y: number, z: number, r: number, h: number, n: number, bloom = 0): void {
-  b.mat(0.8);
-  for (let i = 0; i < 5; i++) {
-    const a = i * 2.4 + n, d = i ? r * 0.55 : 0, s = r * (0.5 + 0.25 * hash2(i, n)), t = y + h * (0.35 + 0.4 * hash2(n, i));
-    b.lathe(x + Math.cos(a) * d, z + Math.sin(a) * d, [[s * 0.3, t - s], [s, t - s * 0.2], [s * 0.7, t + s * 0.6], [0.001, t + s]], 5, GREENS[(i + n) % 4]);
-    if (bloom) b.box(x + Math.cos(a + 1) * d * 1.3, z + Math.sin(a + 1) * d * 1.3, a, 0, t + s * 0.55, 0, r * 0.3, r * 0.24, r * 0.3, bloom);
-  }
-}
 
 /** A standing figure cut in stone or bronze, or only its head and shoulders. */
 function figure(b: MeshBuilder, y: number, size: number, hex: number, bust: boolean, rough: number, metal: number): void {
@@ -79,15 +36,8 @@ function figure(b: MeshBuilder, y: number, size: number, hex: number, bust: bool
   g.dispose();
 }
 
-const wheel = (b: MeshBuilder, x: number, z: number, r: number) => { b.mat(0.8).box(0, 0, 0, x, 0.02, z, r * 2, r * 2, 0.07, 0x1b1b1c); };
-const chair = (b: MeshBuilder, x: number, z: number, back: number, hex: number) => {
-  b.mat(0.6);
-  for (const u of [-0.17, 0.17]) for (const v of [-0.17, 0.17]) b.box(0, 0, 0, x + u, 0, z + v, 0.03, 0.44, 0.03, 0x2b2b2b);
-  b.box(0, 0, 0, x, 0.44, z, 0.4, 0.035, 0.4, hex);
-  b.box(0, 0, 0, x + back * 0.19, 0.47, z, 0.03, 0.42, 0.4, hex);
-};
-
 const MODELS: Record<string, Model> = {
+  ...EXTRAS,
   /** Green igloo of the recycling scheme, emptied by crane. */
   bell: {
     versions: 2, solid: [[-0.45, 0, 0.55], [0.45, 0, 0.55]],
@@ -272,16 +222,17 @@ const MODELS: Record<string, Model> = {
     },
   },
   table: {
-    versions: 3, solid: [[0, 0, 0.33]], small: true,
+    versions: 3, solid: [[0, 0, 0.33]], small: true, // and three more, under a parasol
     draw: (k, n) => {
       const b = k.solid;
-      const hex = [0x7a4a26, 0xb3322b, 0x2c6b4c][n];
+      const hex = [0x7a4a26, 0xb3322b, 0x2c6b4c][n % 3];
       b.mat(0.5, 0.3).tube(0, 0, 0, 0.72, 0.03, 0x222222);
       b.tube(0, 0, 0, 0.03, 0.22, 0x222222, 9);
-      b.mat(0.5).tube(0, 0, 0.72, 0.03, 0.33, [0x8a5a30, 0xe6e2d8, 0x8a5a30][n], 12);
+      b.mat(0.5).tube(0, 0, 0.72, 0.03, 0.33, [0x8a5a30, 0xe6e2d8, 0x8a5a30][n % 3], 12);
       b.mat(0.3).tube(0.1, 0.05, 0.75, 0.09, 0.035, 0xf2f2ee, 8);
       b.tube(-0.12, -0.08, 0.75, 0.2, 0.03, 0x27502f, 7, 0.012);
       for (const s of [-1, 1]) { k.mark('chair', s * 0.58, 0); chair(b, s * 0.58, 0, s, hex); }
+      if (n > 2) { k.mark('parasol', 0, 0); parasol(k, n); }
     },
   },
   board: {
@@ -313,10 +264,11 @@ const MODELS: Record<string, Model> = {
   },
   /** Lit green cross of the pharmacies, square to the wall. */
   cross: {
-    draw: ({ solid: b, art }) => {
+    draw: (k) => {
+      const b = k.solid;
       b.mat(0.4, 0.5).box(0, 0, 0, 0, 3.95, 0.2, 0.05, 0.05, 0.4, METAL);
       b.box(0, 0, 0, 0, 3.6, 0.72, 0.1, 0.76, 0.76, 0x1b2420);
-      for (const t of [-1, 1]) panel(art, t * 0.055, 3.64, 0.72, 0.68, 0.68, (t * Math.PI) / 2, picture('cross'), 1.8);
+      k.anim({ at: [0, 0, 0], axis: [0, 1, 0], speed: 0 }, undefined, (m) => { for (const t of [-1, 1]) panel(m, t * 0.055, 3.64, 0.72, 0.68, 0.68, (t * Math.PI) / 2, picture('cross'), -2.4); });
     },
   },
   mast: {
@@ -335,13 +287,21 @@ const MODELS: Record<string, Model> = {
   vase: { solid: [[0, 0, 0.5]], draw: ({ solid: b }) => { b.mat(0.85).box(0, 0, 0, 0, 0, 0, 0.8, 0.8, 0.8, STONE); b.lathe(0, 0, [[0.28, 0.8], [0.12, 0.95], [0.3, 1.2], [0.44, 1.5], [0.34, 1.68], [0.46, 1.78], [0.3, 1.76], [0.001, 1.6]], 14, MARBLE); } },
   fountain: {
     solid: [[0, 0, 2.3]],
-    draw: ({ solid: b }) => {
+    draw: (k) => {
+      const b = k.solid;
       b.mat(0.85).lathe(0, 0, [[2.3, 0], [2.3, 0.5], [2.35, 0.58], [2.05, 0.58], [2.05, 0.3]], 24, STONE);
       b.mat(0.05, 0.1).tube(0, 0, 0.3, 0.12, 2.06, 0x35565a, 24);
       b.mat(0.85).lathe(0, 0, [[0.5, 0.3], [0.24, 0.6], [0.2, 1.3], [1, 1.6], [1.05, 1.68], [0.9, 1.62], [0.001, 1.5]], 18, MARBLE);
       b.lathe(0, 0, [[0.16, 1.5], [0.1, 2.1], [0.45, 2.3], [0.001, 2.22]], 14, MARBLE);
-      b.mat(0.1).lathe(0, 0, [[0.02, 2.2], [0.05, 2.9], [0.001, 2.95]], 6, 0xcfe3e8);
-      for (let i = 0; i < 10; i++) { const a = i * 0.628; b.box(Math.cos(a) * 1.04, Math.sin(a) * 1.04, a, 0, 0.42, 0, 0.02, 1.2, 0.05, 0xcfe3e8); }
+      // Jets in two crowns that turn against each other: the water seems to run.
+      for (const [speed, r0, r1, y0, y1, n] of [[1.1, 0.06, 0.5, 2.25, 2.85, 7], [-0.9, 1.0, 1.55, 1.62, 0.34, 14], [1.3, 0.42, 0.8, 2.28, 1.66, 10]] as const)
+        k.anim({ at: [0, 0, 0], axis: [0, 1, 0], speed, bob: 0.02 }, (m) => {
+          m.mat(0.08);
+          for (let i = 0; i < n; i++) for (let q = 0; q < 4; q++) {
+            const a = (i / n) * 6.2832, at = (t: number): [number, number, number] => [Math.cos(a) * (r0 + (r1 - r0) * t), y0 + (y1 - y0) * t * t + 0.25 * t * (1 - t) * 4, Math.sin(a) * (r0 + (r1 - r0) * t)], p = at(q / 4), o = at((q + 1) / 4), w = 0.022;
+            m.quad([[p[0] - Math.sin(a) * w, p[1], p[2] + Math.cos(a) * w], [p[0] + Math.sin(a) * w, p[1], p[2] - Math.cos(a) * w], [o[0] + Math.sin(a) * w, o[1], o[2] - Math.cos(a) * w], [o[0] - Math.sin(a) * w, o[1], o[2] + Math.cos(a) * w]], 0xdcebf0);
+          }
+        });
     },
   },
   monument: {
@@ -386,7 +346,8 @@ const MODELS: Record<string, Model> = {
   globe: { solid: [[0, 0, 0.1]], draw: ({ solid: b }) => { b.mat(0.5, 0.5).lathe(0, 0, [[0.16, 0], [0.12, 0.3], [0.05, 0.4], [0.04, 3.4], [0.1, 3.5]], 8, 0x1f2a25); b.mat(0.4, 0, EMIT.lamp).lathe(0, 0, [[0.1, 3.5], [0.22, 3.68], [0.2, 3.86], [0.001, 3.95]], 10, 0xfff2da); } },
   swing: {
     solid: [[-1.5, -0.6, 0.1], [-1.5, 0.6, 0.1], [1.5, -0.6, 0.1], [1.5, 0.6, 0.1], [-0.65, 0, 0.3], [0.65, 0, 0.3]],
-    draw: ({ solid: b }) => {
+    draw: (k) => {
+      const b = k.solid;
       b.mat(0.4, 0.2);
       // Slanted legs, seen from both sides
       for (const x of [-1.5, 1.5]) for (const z of [-1, 1]) {
@@ -394,7 +355,7 @@ const MODELS: Record<string, Model> = {
         for (const f of [[at(-1, 0, -1), at(-1, 0, 1), at(-1, 1, 1), at(-1, 1, -1)], [at(1, 0, 1), at(1, 0, -1), at(1, 1, -1), at(1, 1, 1)], [at(-1, 0, 1), at(1, 0, 1), at(1, 1, 1), at(-1, 1, 1)], [at(1, 0, -1), at(-1, 0, -1), at(-1, 1, -1), at(1, 1, -1)]]) { b.quad(f, 0xc8102e); b.quad([...f].reverse(), 0xc8102e); }
       }
       b.box(0, 0, 0, 0, 2.25, 0, 3.15, 0.08, 0.08, 0xf2b705);
-      for (const x of [-0.65, 0.65]) { for (const o of [-0.2, 0.2]) b.box(0, 0, 0, x + o, 0.5, 0, 0.015, 1.76, 0.015, 0x999999); b.box(0, 0, 0, x, 0.46, 0, 0.46, 0.04, 0.2, 0x1b1b1c); }
+      for (const x of [-0.65, 0.65]) k.anim({ at: [x, 2.25, 0], axis: [1, 0, 0], swing: x < 0 ? 0.42 : 0.1, speed: 2.1, phase: x }, (m) => { m.mat(0.5); for (const o of [-0.2, 0.2]) m.box(0, 0, 0, x + o, 0.5, 0, 0.015, 1.76, 0.015, 0x999999); m.box(0, 0, 0, x, 0.46, 0, 0.46, 0.04, 0.2, 0x1b1b1c); });
     },
   },
   slide: {
@@ -411,12 +372,12 @@ const MODELS: Record<string, Model> = {
       b.box(0, 0, 0, 1.45, 0, 0, 0.08, 0.3, 0.5, 0x23406a);
     },
   },
-  seesaw: { solid: [[-1, 0, 0.25], [0, 0, 0.25], [1, 0, 0.25]], draw: ({ solid: b }) => { b.mat(0.5).tube(0, 0, 0, 0.5, 0.16, 0x23406a, 8, 0.08).box(0, 0, 0, 0, 0.5, 0, 2.9, 0.07, 0.2, 0xf2b705); for (const s of [-1, 1]) { b.box(0, 0, 0, s * 1.25, 0.57, 0, 0.34, 0.05, 0.3, 0xc8102e).box(0, 0, 0, s * 0.98, 0.57, 0, 0.04, 0.26, 0.3, 0x333333); } } },
-  spin: { solid: [[0, 0, 1]], draw: ({ solid: b }) => { b.mat(0.5).tube(0, 0, 0.15, 0.08, 1.05, 0x3aa76d, 16).tube(0, 0, 0, 0.95, 0.06, STEEL); for (let i = 0; i < 6; i++) { const a = i * 1.047; b.tube(Math.cos(a) * 0.9, Math.sin(a) * 0.9, 0.23, 0.7, 0.025, 0xc8102e, 6).box(0, 0, a, 0.45, 0.9, 0, 0.9, 0.04, 0.04, 0xf2b705); } } },
+  seesaw: { solid: [[-1, 0, 0.25], [0, 0, 0.25], [1, 0, 0.25]], draw: (k) => { k.solid.mat(0.5).tube(0, 0, 0, 0.5, 0.16, 0x23406a, 8, 0.08); k.anim({ at: [0, 0.5, 0], axis: [0, 0, 1], swing: 0.13, speed: 1.2 }, (b) => { b.mat(0.5).box(0, 0, 0, 0, 0.5, 0, 2.9, 0.07, 0.2, 0xf2b705); for (const s of [-1, 1]) { b.box(0, 0, 0, s * 1.25, 0.57, 0, 0.34, 0.05, 0.3, 0xc8102e).box(0, 0, 0, s * 0.98, 0.57, 0, 0.04, 0.26, 0.3, 0x333333); } }); } },
+  spin: { solid: [[0, 0, 1]], draw: (k) => k.anim({ at: [0, 0, 0], axis: [0, 1, 0], speed: 0.5 }, (b) => { b.mat(0.5).tube(0, 0, 0.15, 0.08, 1.05, 0x3aa76d, 16).tube(0, 0, 0, 0.95, 0.06, STEEL); for (let i = 0; i < 6; i++) { const a = i * 1.047; b.tube(Math.cos(a) * 0.9, Math.sin(a) * 0.9, 0.23, 0.7, 0.025, 0xc8102e, 6).box(0, 0, a, 0.45, 0.9, 0, 0.9, 0.04, 0.04, 0xf2b705); } }) },
   /** Flowerpots of a balcony. */
   balcony: { versions: 4, small: true, draw: ({ solid: b }, n) => { for (let i = 0; i < 3; i++) { const x = -0.5 + i * 0.5; b.mat(0.8).box(0, 0, 0, x, 0, 0, 0.3, 0.2, 0.2, 0xa4563a); plant(b, x, 0.12, 0, 0.19, 0.45, n * 3 + i, [0, 0xe23b4e, 0, 0xd86aa8][n]); } } },
   /** Washing hung out to dry. */
-  washing: { versions: 2, small: true, draw: ({ solid: b }, n) => { b.mat(0.9).box(0, 0, 0, 0, 1.5, 0, 1.7, 0.015, 0.015, 0xdddddd); for (let i = 0; i < 4; i++) b.box(0, 0, 0, -0.62 + i * 0.41, 0.98 + 0.12 * ((i + n) % 2), 0, 0.3, 0.52 - 0.12 * ((i + n) % 2), 0.02, [0xf2f2ee, 0x3b6ea8, 0xc8433a, 0x6f8f5a, 0xe8d9a8][(i + n * 2) % 5]); } },
+  washing: { versions: 2, small: true, draw: (k, n) => { k.solid.mat(0.9).box(0, 0, 0, 0, 1.5, 0, 1.7, 0.015, 0.015, 0xdddddd); for (let i = 0; i < 4; i++) k.anim({ at: [0, 1.5, 0], axis: [1, 0, 0], swing: 0.22, speed: 2.4, phase: i * 0.8, wind: 1 }, (b) => b.mat(0.9).box(0, 0, 0, -0.62 + i * 0.41, 0.98 + 0.12 * ((i + n) % 2), 0, 0.3, 0.52 - 0.12 * ((i + n) % 2), 0.02, [0xf2f2ee, 0x3b6ea8, 0xc8433a, 0x6f8f5a, 0xe8d9a8][(i + n * 2) % 5])); } },
   /** Satellite dish and television aerial. */
   dish: { small: true, draw: ({ solid: b }) => { b.mat(0.4, 0.5).tube(0, 0, 0, 1.1, 0.03, STEEL, 6).lathe(0.1, 0, [[0.05, 1.05], [0.34, 1.16], [0.4, 1.28], [0.3, 1.18], [0.001, 1.09]], 12, 0xdadada).tube(0.9, 0, 0, 2.6, 0.02, STEEL, 5); for (let i = 0; i < 5; i++) b.box(0, 0, 0, 0.9, 2.05 + i * 0.12, 0, 0.02, 0.015, 0.9 - i * 0.12, STEEL); } },
 };
@@ -460,6 +421,7 @@ function cable(b: MeshBuilder, ax: number, ay: number, az: number, bx: number, b
 function special(k: Kit, item: Scenery, x: number, y: number, z: number, a: number): boolean {
   const [, , , kind, info] = item, c = Math.cos(a), s = Math.sin(a);
   const one = new Kit();
+  if (sized(one, kind, String(info), Math.round(x * 7))) { k.stamp(one, x, y, z, a); return true; }
   if (kind === 'subte' || kind === 'lift') {
     const [line, name] = String(info).split('|'), bg = LINE[line] ?? '#333333', fg = line === 'H' ? '#111111' : '#ffffff';
     const px = kind === 'subte' ? -1.72 : 0.95, b = one.solid;
@@ -476,6 +438,7 @@ function special(k: Kit, item: Scenery, x: number, y: number, z: number, a: numb
       for (const [o, h] of [[-0.45, 7.5], [0.45, 7.5], [0, 6.9]]) cable(b, x - s * o, y + h, z + c * o, x + dx - s * o, y + h, z + dz + c * o, 0.5 + 0.25 * r);
     }
     // To the houses behind
+    if (info && r > 0.94) { const [dx, dz] = String(info).split('|').map((v) => Number(v) / 200); k.stamp(extra('shoes', 0), x + dx + s * 0.45, y + 7.5 - 4 * 0.25 * (0.5 + 0.25 * r), z + dz - c * 0.45, a); }
     for (const u of [-5 * r - 1, 6 * r + 1]) cable(b, x, y + 7.1, z, x + c * u + s * 4.2, y + 4.3, z + s * u - c * 4.2, 0.25);
   } else if (kind === 'mural') {
     const [w, y0, h, n] = String(info).split('|').map(Number), b = one;
@@ -546,7 +509,7 @@ const SAME: Record<string, string> = { hpost: 'sign', taxi: 'sign' };
  * Puts the scenery of a tile down. `far` can be seen from anywhere, `near` only from close by.
  * With `put`, whatever can move is handed over to it instead of being an obstacle for ever.
  */
-export function placeDecor(d: TileData, kerb: number, far: Kit, near: Kit, block: Block, put?: Put): void {
+export function placeDecor(d: TileData, kerb: number, far: Kit, close: (x: number, z: number) => Kit, block: Block, put?: Put): void {
   /** Cables by the posts they hang from. */
   const wires = new Map<string, Piece[]>(), posts: (() => void)[] = [];
   const hang = (x: number, z: number, p: Piece) => { const k = `${Math.round(x * 2)}_${Math.round(z * 2)}`; (wires.get(k) ?? wires.set(k, []).get(k)!).push(p); };
@@ -554,9 +517,15 @@ export function placeDecor(d: TileData, kerb: number, far: Kit, near: Kit, block
     const [cx, cz, deg, kind, info] = item, x = cx / 100, z = cz / 100, a = (deg * Math.PI) / 180, m = MODELS[kind];
     const r = hash2(cx, cz);
     // Containers stand on the carriageway where there is room.
-    const y = m?.flat || ((kind === 'dump' || kind === 'bell') && (d.r ?? []).some((p) => inPoly(p, cx, cz))) ? 0 : kerb;
-    const before = near.solid.size;
-    special(kind === 'post' ? near : far, item, x, y, z, a);
+    const y = m?.flat || ((kind === 'dump' || kind === 'bell' || kind === 'skip') && (d.r ?? []).some((p) => inPoly(p, cx, cz))) ? 0 : kerb;
+    const near = close(x, z), before = near.solid.size;
+    // The steel of a scaffolding is seen from afar, its nets only from close by.
+    special(kind === 'post' || kind === 'bulbs' ? near : kind === 'scaffold' ? new Kit(far.solid, far.art, near.moving) : far, item, x, y, z, a);
+    if (kind === 'scaffold') for (const u of struts(String(info))) {
+      const px = x + Math.cos(a) * u - Math.sin(a) * 1.25, pz = z + Math.sin(a) * u + Math.cos(a) * 1.25, from = near.solid.size;
+      near.solid.mat(0.4, 0.6).box(px, pz, a, 0, y, 0, 0.05, 2.05, 0.05, 0xa9b0b2).box(px, pz, a, 0, y, 0, 0.18, 0.03, 0.18, 0x8a6a3e);
+      if (put) put('strut', px, y, pz, a, [near.solid.since(from)], [[px, pz, 0.06]]); else block(px, pz, 0.06);
+    }
     if (kind === 'post') {
       const cables = near.solid.since(before), [dx, dz] = info ? String(info).split('|').map((v) => Number(v) / 100) : [0, 0];
       hang(x, z, cables);
@@ -564,20 +533,19 @@ export function placeDecor(d: TileData, kerb: number, far: Kit, near: Kit, block
     }
     if (!m) continue;
     const stone = typeof info === 'string' && info.endsWith('|m');
-    const k = m.small ? near : far, n = kind === 'statue' || kind === 'bust' ? Number(stone) : Math.floor(r * 977) % (m.versions ?? 1), one = model(kind, n);
-    const s0 = k.solid.size, a0 = k.art.size, at = (u: number, v: number): [number, number] => [x + Math.cos(a) * u - Math.sin(a) * v, z + Math.sin(a) * u + Math.cos(a) * v];
-    k.solid.stamp(one.solid, x, y, z, a);
-    k.art.stamp(one.art, x, y, z, a);
-    const own = (m.solid ?? []).map(([u, v, q]): [number, number, number] => [...at(u, v), q]), name = SAME[kind] ?? kind, extra: Piece[] = [];
+    const k = m.small ? near : far, n = kind === 'neon' ? Number(info) : kind === 'statue' || kind === 'bust' ? Number(stone) : Math.floor(r * 977) % (m.versions ?? 1) + (kind === 'table' && r > 0.55 ? 3 : 0), one = model(kind, n);
+    const s0 = k.solid.size, a0 = k.art.size, m0 = k.moving.size, at = (u: number, v: number): [number, number] => [x + Math.cos(a) * u - Math.sin(a) * v, z + Math.sin(a) * u + Math.cos(a) * v];
+    k.stamp(one, x, y, z, a);
+    const own = (m.solid ?? []).map(([u, v, q]): [number, number, number] => [...at(u, v), q]), name = SAME[kind] ?? kind, plates: Piece[] = [];
     // The thing itself, then those that stand around it.
-    const list = [{ kind: name, x: 0, z: 0, solid: 0, art: 0 }, ...one.marks];
+    const list = [{ kind: name, x: 0, z: 0, solid: 0, art: 0, moving: 0 }, ...one.marks];
     list.forEach((o, i) => {
-      const next = list[i + 1] ?? { solid: one.solid.size, art: one.art.size }, [px, pz] = i ? at(o.x, o.z) : [x, z];
+      const next = list[i + 1] ?? { solid: one.solid.size, art: one.art.size, moving: one.moving.size }, [px, pz] = i ? at(o.x, o.z) : [x, z];
       const rounds = i ? [[px, pz, STUFF[o.kind].foot!] as [number, number, number]] : own;
-      if (next.solid === o.solid && next.art === o.art) return;
+      if (next.solid === o.solid && next.art === o.art && next.moving === o.moving) { if (!i) for (const q of rounds) block(...q); return; }
       if (!put || !STUFF[o.kind]) { for (const q of rounds) block(...q); return; }
-      const pieces = [{ slot: k.solid.slot, from: s0 + o.solid, count: next.solid - o.solid }, { slot: k.art.slot, from: a0 + o.art, count: next.art - o.art }].filter((p) => p.count);
-      const go = () => put(o.kind, px, y, pz, a, i ? pieces : [...pieces, ...extra], rounds, kind === 'post' ? wires.get(`${Math.round(x * 2)}_${Math.round(z * 2)}`) : undefined);
+      const pieces = [{ slot: k.solid.slot, from: s0 + o.solid, count: next.solid - o.solid }, { slot: k.art.slot, from: a0 + o.art, count: next.art - o.art }, { slot: k.moving.slot, from: m0 + o.moving, count: next.moving - o.moving }].filter((p) => p.count);
+      const go = () => put(o.kind, px, y, pz, a, i ? pieces : [...pieces, ...plates], rounds, kind === 'post' ? wires.get(`${Math.round(x * 2)}_${Math.round(z * 2)}`) : undefined);
       posts.push(go);
     });
     if ((kind === 'statue' || kind === 'sculpture' || kind === 'bust' || kind === 'plaque') && typeof info === 'string' && info.length > 2) {
@@ -586,36 +554,85 @@ export function placeDecor(d: TileData, kerb: number, far: Kit, near: Kit, block
       else panel(t, 0, 0.8, kind === 'bust' ? 0.23 : 0.43, kind === 'bust' ? 0.46 : 0.8, kind === 'bust' ? 0.1 : 0.16, 0, label(info.slice(0, -2), '#5b4d2a', '#f0e6c0'));
       const from = near.art.size;
       near.art.stamp(t, x, y, z, a);
-      extra.push(near.art.since(from));
+      plates.push(near.art.since(from));
     }
   }
   for (const go of posts) go();
 }
 
-/** Flowerpots and washing on the balconies, aerials on the roofs: all invented. */
-export function dressBuildings(balconies: { x: number; y: number; z: number; nx: number; nz: number }[], d: TileData, kerb: number, near: Kit): void {
+/** What people hang on their balconies and keep on their roofs: all invented. */
+export function dressBuildings(balconies: { x: number; y: number; z: number; nx: number; nz: number }[], d: TileData, kerb: number, near: (x: number, z: number) => Kit): void {
   for (const p of balconies) {
-    const r = hash2(Math.round(p.x * 100), Math.round((p.z + p.y * 7) * 100));
-    if (r > 0.34) continue;
-    near.solid.stamp(r < 0.26 ? model('balcony', Math.floor(r * 400) % 4).solid : model('washing', Math.floor(r * 400) % 2).solid, p.x + p.nx * 0.45, p.y, p.z + p.nz * 0.45, Math.atan2(-p.nx, p.nz), 0.9);
+    const r = hash2(Math.round(p.x * 100), Math.round((p.z + p.y * 7) * 100)), n = Math.floor(r * 4000), a = Math.atan2(-p.nx, p.nz);
+    const hang = (kind: string, k: number, out: number, size = 1) => near(p.x, p.z).stamp(model(kind, k), p.x + p.nx * out, p.y, p.z + p.nz * out, a, size);
+    if (r < 0.24) hang('balcony', n % 4, 0.45, 0.9);
+    else if (r < 0.34) hang('washing', n % 2, 0.45, 0.9);
+    else if (r < 0.375) hang('colours', n % 4, 0.9);
+    else if (r < 0.4) hang('notice', n % 4, 0.9);
   }
   for (const b of d.b ?? []) {
-    if (b.c % 5 > 1 || b.p[0].length < 8) continue;
-    // Two metres in from the first corner
-    const g = b.p[0], i = (b.c % (g.length / 2)) * 2;
-    let x = 0, z = 0;
-    for (let k = 0; k < g.length; k += 2) { x += (g[k] * 2) / g.length; z += (g[k + 1] * 2) / g.length; }
-    const l = Math.hypot(g[i] - x, g[i + 1] - z), t = Math.max(0, 1 - 160 / l), px = x + (g[i] - x) * t, pz = z + (g[i + 1] - z) * t;
-    if (inPoly(b.p, px, pz)) near.solid.stamp(model('dish', 0).solid, px / 100, b.h + kerb, pz / 100, b.c);
+    const g = b.p[0], n = g.length;
+    if (b.c % 5 < 2 && n >= 8) {
+      // Two metres in from the first corner
+      const i = (b.c % (n / 2)) * 2;
+      let x = 0, z = 0;
+      for (let k = 0; k < n; k += 2) { x += (g[k] * 2) / n; z += (g[k + 1] * 2) / n; }
+      const l = Math.hypot(g[i] - x, g[i + 1] - z), t = Math.max(0, 1 - 160 / l), px = x + (g[i] - x) * t, pz = z + (g[i + 1] - z) * t;
+      if (inPoly(b.p, px, pz)) near(px / 100, pz / 100).stamp(model(b.c % 7 < 3 ? 'turbine' : 'dish', 0), px / 100, b.h + kerb, pz / 100, b.c);
+      continue;
+    }
+    // Along the front, where it shows from the street
+    const r = hash2(b.c, n);
+    if (r > 0.42) continue;
+    for (let i = 0; i < n; i += 2) {
+      const ax = g[i], az = g[i + 1], bx = g[(i + 2) % n], bz = g[(i + 3) % n], l = Math.hypot(bx - ax, bz - az);
+      if (b.e[i / 2] !== '2' || l < 480) continue;
+      const ux = (bx - ax) / l, uz = (bz - az) / l, at = (u: number, v: number): [number, number] => [(ax + bx) / 2 + ux * u - uz * v, (az + bz) / 2 + uz * u + ux * v];
+      if (![[-190, 40], [190, 40], [-190, 270], [190, 270]].every(([u, v]) => inPoly(b.p, ...at(u, v)))) break;
+      const [x, z] = at(0, 155), kind = r < 0.16 ? 'line' : r < 0.26 ? 'terrace' : r < 0.33 ? 'heater' : 'grill';
+      near(x / 100, z / 100).stamp(model(kind, b.c % (MODELS[kind].versions ?? 1)), x / 100, b.h + kerb, z / 100, Math.atan2(uz, ux) + Math.PI);
+      break;
+    }
+  }
+}
+
+/** Manhole covers, patches of fresh asphalt, plates of the water and gas companies: all invented. */
+export function groundDetails(roads: Road[], size: number, ox: number, oz: number, kerb: number, clear: (r: Road, x: number, z: number, margin: number) => boolean, near: (x: number, z: number) => Kit): void {
+  for (const r of roads) {
+    if (r.cls === 'service' || r.width < 5) continue;
+    walkLine(r.pts, r.length, 7, 9, 5, (cx, cz, a) => {
+      if (cx < ox || cz < oz || cx >= ox + size || cz >= oz + size || !clear(r, cx, cz, 4)) return;
+      const q = hash2(Math.round(cx * 10), Math.round(cz * 10)), t = hash2(Math.round(cz * 10), Math.round(cx * 7)), at = (o: number, s = 0): [number, number] => [cx - Math.sin(a) * o + Math.cos(a) * s - ox, cz + Math.cos(a) * o + Math.sin(a) * s - oz];
+      const b = near(cx - ox, cz - oz).solid, side = (t - 0.5) * (r.width - 3.4);
+      if (q < 0.3) {
+        // Round cover in its ring
+        const [x, z] = at(side);
+        b.mat(0.7, 0.5).lathe(x, z, [[0.4, 0.008], [0.33, 0.014], [0.001, 0.014]], 12, 0x3b3a38);
+        for (let i = -2; i <= 2; i++) b.slab(...at(side + i * 0.11), 0.017, a, 0.52 - Math.abs(i) * 0.09, 0.035, 0x5a5854);
+      } else if (q < 0.62) {
+        // Trench filled again, along or across the street
+        const along_ = t > 0.3, l = along_ ? 1.5 + 5 * t : r.width * 0.8;
+        b.mat(0.93).slab(...at(along_ ? side : 0), 0.007, a + (along_ ? 0 : Math.PI / 2), l, 0.7 + 0.5 * t, [0x2c2c2d, 0x3a3a3b, 0x56544f][Math.floor(q * 100) % 3]);
+      }
+      // Plates in the pavement, towards the houses
+      const o = (r.width / 2 + 1.1 + 0.9 * t) * (q < 0.5 ? 1 : -1), [x, z] = at(o, 3 * t);
+      if (t < 0.75) { b.mat(0.55, 0.6).slab(x, z, kerb + 0.006, a, 0.36 + 0.3 * q, 0.34, 0x4a4b4a); b.slab(x, z, kerb + 0.009, a, 0.28 + 0.3 * q, 0.26, [0x6b6c69, 0x2f5f9a, 0x7a7466][Math.floor(t * 90) % 3]); }
+    });
   }
 }
 
 /** Square of earth left open in the pavement around each street tree. */
-export function treePits(d: TileData, ox: number, oz: number, kerb: number, net: RoadNetwork, b: MeshBuilder): void {
-  for (const [cx, cz] of d.t ?? []) {
+export function treePits(d: TileData, ox: number, oz: number, kerb: number, net: RoadNetwork, near: (x: number, z: number) => Kit): void {
+  for (const [cx, cz, , kind] of d.t ?? []) {
     const x = cx / 100, z = cz / 100, hit = net.nearest(ox + x, oz + z, (r) => r.cls !== 'service');
     if (!hit || hit.distance > hit.road.width / 2 + 1.6) continue;
+    const b = near(x, z).solid, r = hash2(cx, cz);
     b.mat(0.95).slab(x, z, kerb + 0.012, hit.angle, 1, 0.9, 0x3a2c21);
+    // Petals and dead leaves around the trunk; some neighbours plant flowers there.
+    const fallen = kind === 3 ? [0x8d78c2, 0xa08ad0] : kind === 11 || kind === 13 ? [0xc06a90, 0xd08aa8] : [0xb08a3c, 0x8a6a30, 0x7f8f3a];
+    b.mat(0.9);
+    for (let i = 0; i < (kind === 3 ? 22 : 11); i++) { const t = i * 2.4 + r * 6, q = 0.25 + 0.95 * hash2(i, cx), u = Math.cos(t) * q * 1.3, v = Math.sin(t) * q * 0.62, c = Math.cos(hit.angle), s = Math.sin(hit.angle); b.slab(x + c * u - s * v, z + s * u + c * v, kerb + 0.066 + 0.0006 * i, t, 0.1, 0.055, fallen[i % fallen.length]); }
+    if (r < 0.16) for (const s of [-0.36, 0.36]) plant(b, x + Math.cos(hit.angle) * s, kerb, z + Math.sin(hit.angle) * s, 0.15, 0.3, cx + (s > 0 ? 1 : 0), [0, 0xe23b4e, 0xf2b705, 0xf7f3ea][Math.abs(cx) % 4]);
     for (const s of [-1, 1]) {
       b.mat(0.9).box(x, z, hit.angle, 0, kerb - 0.02, s * 0.5, 1.16, 0.06, 0.1, 0xa39d92);
       b.box(x, z, hit.angle, s * 0.53, kerb - 0.02, 0, 0.1, 0.06, 0.9, 0xa39d92);
@@ -624,11 +641,12 @@ export function treePits(d: TileData, ox: number, oz: number, kerb: number, net:
 }
 
 /** Railings of the squares. */
-export function railings(d: TileData, kerb: number, b: MeshBuilder, wall: (ax: number, az: number, bx: number, bz: number, piece: Piece) => void): void {
+export function railings(d: TileData, kerb: number, near: (x: number, z: number) => Kit, wall: (ax: number, az: number, bx: number, bz: number, piece: Piece) => void): void {
   for (const l of d.v ?? [])
     for (let i = 2; i < l.length; i += 2) {
       const ax = l[i - 2] / 100, az = l[i - 1] / 100, bx = l[i] / 100, bz = l[i + 1] / 100, n = Math.hypot(bx - ax, bz - az), a = Math.atan2(bz - az, bx - ax);
       if (n < 0.05) continue;
+      const b = near((ax + bx) / 2, (az + bz) / 2).solid;
       b.mat(0.5, 0.4);
       // One panel after the other: each can be torn down by itself.
       const count = Math.max(1, Math.round(n / 2.5)), w = n / count;

@@ -437,6 +437,9 @@ export class People {
     return this.walkers.flat().filter((w) => w.down > 0 || this.height(w.x, w.z) < 0.1).map((w) => ({ x: w.x, z: w.z, r: 0.3 }));
   }
 
+  /** Everybody, for those who walk with them. */
+  everybody(): Walker[] { return this.walkers.flat(); }
+
   positions(): { x: number; z: number }[] { return this.walkers.flat(); }
 
   get count(): number { return this.walkers.flat().length; }

@@ -117,6 +117,27 @@ const PICTURES: Record<string, Draw[]> = {
   magazines: [(c, w, h) => { c.fillStyle = '#26282b'; c.fillRect(0, 0, w, h); for (let y = 0; y < 5; y++) for (let x = 0; x < 8; x++) { c.fillStyle = INK[Math.floor(rand() * 8)]; c.fillRect(4 + x * 31.5, 5 + y * 50, 28, 42); c.fillStyle = INK[Math.floor(rand() * 8)]; c.fillRect(7 + x * 31.5, 9 + y * 50, 22, 8); disc(18 + x * 31.5, 32 + y * 50, 9, INK[Math.floor(rand() * 8)])(c, w, h); } }],
   menu: [(c, w, h) => { c.fillStyle = '#1b2420'; c.fillRect(0, 0, w, h); c.fillStyle = '#f4f1e6'; lines(c, ['MENÚ', 'DEL DÍA'], w / 2, 42, 40, 42, w - 20); lines(c, ['Milanesa con puré', 'Ñoquis', 'Empanadas', 'Flan con dulce'], w / 2, 132, 21, 29, w - 24); }],
   graffiti: [(c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = '#767c7e'; c.fillRect(0, 0, w, h); c.lineCap = 'round'; for (let i = 0; i < 5; i++) { c.strokeStyle = INK[(i * 3) % 7]; c.lineWidth = 9; c.beginPath(); c.moveTo(rand() * w, rand() * h); for (let k = 0; k < 4; k++) c.quadraticCurveTo(rand() * w, rand() * h, rand() * w, rand() * h); c.stroke(); } }],
+  plain: [(c, w, h) => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h); }],
+  /** Four in one: no parking, school, speed limit, back of a sign. */
+  signs: [(c, w, h) => {
+    c.fillStyle = '#8f979b'; c.fillRect(0, 0, w, h);
+    const q = w / 4;
+    disc(q, q, q * 0.94, '#c8102e')(c, w, h); disc(q, q, q * 0.72, '#ffffff')(c, w, h); c.fillStyle = '#111'; lines(c, ['E'], q, q + 3, 72, 0, w); c.strokeStyle = '#c8102e'; c.lineWidth = 12; c.beginPath(); c.moveTo(q * 0.42, q * 0.42); c.lineTo(q * 1.58, q * 1.58); c.stroke();
+    c.save(); c.translate(3 * q, q); c.rotate(Math.PI / 4); c.fillStyle = '#f2b705'; c.fillRect(-q * 0.68, -q * 0.68, q * 1.36, q * 1.36); c.strokeStyle = '#111'; c.lineWidth = 4; c.strokeRect(-q * 0.6, -q * 0.6, q * 1.2, q * 1.2); c.restore();
+    for (const o of [-15, 17]) { disc(3 * q + o, q - 22, 8, '#111')(c, w, h); c.fillRect(3 * q + o - 7, q - 12, 14, 26); c.fillRect(3 * q + o - 8, q + 12, 5, 20); c.fillRect(3 * q + o + 3, q + 12, 5, 20); }
+    disc(q, 3 * q, q * 0.94, '#c8102e')(c, w, h); disc(q, 3 * q, q * 0.74, '#ffffff')(c, w, h); c.fillStyle = '#111'; lines(c, ['40'], q, 3 * q + 3, 60, 0, w);
+  }],
+  /** Estate agents, all of them invented. */
+  notices: [(c, w, h) => { const t = h / 4; [['#c8102e', '#fff', 'VENDE', 'Inmobiliaria Medrano'], ['#1d5fa8', '#fff', 'ALQUILA', 'Propiedades Corrientes'], ['#f2b705', '#111', 'VENDE', 'Estudio Castro Barros'], ['#1f7a4d', '#fff', 'ALQUILA', 'Almagro Propiedades']].forEach(([bg, fg, a, b], i) => { c.fillStyle = bg; c.fillRect(0, i * t, w, t); c.fillStyle = fg; lines(c, [a], w / 2, i * t + 26, 40, 0, w - 16); lines(c, [b], w / 2, i * t + 52, 15, 0, w - 16); }); }],
+  /** Flags in club colours, without any crest. */
+  stripes: [(c, w, h) => { for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#1d3d8a' : '#b5161b'; c.fillRect((i * w) / 16, 0, w / 16, h / 2); } c.fillStyle = '#123a8a'; c.fillRect(w / 2, 0, w / 2, h / 2); c.fillStyle = '#f2b705'; c.fillRect(w / 2, h / 6, w / 2, h / 6); c.fillStyle = '#eee'; c.fillRect(0, h / 2, w, h / 2); }],
+  /** Drinks in a fridge, ice creams on a freezer. */
+  snacks: [(c, w, h) => {
+    c.fillStyle = '#dfeaf0'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < 4; y++) { c.fillStyle = '#9fb0b8'; c.fillRect(0, 28 + y * 32, w / 2, 3); for (let x = 0; x < 9; x++) { c.fillStyle = INK[(x + y * 3) % 6]; c.fillRect(4 + x * 14, 8 + y * 32, 9, 20); c.fillRect(6 + x * 14, 3 + y * 32, 5, 6); } }
+    c.fillStyle = '#1d5fa8'; c.fillRect(w / 2, 0, w / 2, h / 2); c.fillStyle = '#fff'; lines(c, ['HELADOS'], (3 * w) / 4, 26, 25, 0, w / 2 - 12);
+    for (let i = 0; i < 4; i++) { c.fillStyle = ['#7a4a22', '#f7d9e0', '#f2b705', '#c8102e'][i]; c.fillRect(w / 2 + 12 + i * 28, 48, 20, 46); c.fillStyle = '#d9b98a'; c.fillRect(w / 2 + 19 + i * 28, 94, 6, 20); }
+  }],
   recycle: [(c, w, h) => { c.fillStyle = '#2c8a4b'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; lines(c, ['RECICLABLES'], w / 2, 40, 32, 30, w - 20); c.strokeStyle = '#fff'; c.lineWidth = 17; c.beginPath(); c.arc(w / 2, 150, 50, 0.5, 5.6); c.stroke(); c.beginPath(); c.moveTo(150, 92); c.lineTo(200, 116); c.lineTo(156, 146); c.fill(); }],
 };
 const FIRST: Record<string, number> = {};
@@ -144,7 +165,7 @@ function open(): Sheet {
   const texture = new THREE.CanvasTexture(el);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
-  materials.art.map = texture;
+  materials.art.map = materials.moving.map = texture;
   return (sheet = { c, texture, labels: new Map(), next: 0, fronts: 0 });
 }
 

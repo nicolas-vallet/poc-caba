@@ -447,6 +447,8 @@ function lift(piece: Piece, x: number, y: number, z: number, a: number, u: numbe
     n.setXYZ(i, c * nx + s * nz, n.getY(i), -s * nx + c * nz);
     if (dark && f) f.setZ(i, 0);
   }
+  // What moved by itself stops once it is on the ground.
+  (res.attributes.aMove?.array as Float32Array | undefined)?.fill(0);
   hide(piece);
   return new THREE.Mesh(res, slot.material);
 }

@@ -10,6 +10,8 @@ import { StreetMap } from './streetMap';
 import { buildTile, disposeTile, KERB, type TileMesh } from './tileMesh';
 
 const LOAD = 520, DROP = 700, PARALLEL = 6;
+/** Small scenery is drawn at least that far, m. */
+const SMALL = 40;
 
 interface Tile { i: number; j: number; data: TileData; mesh: TileMesh }
 
@@ -103,6 +105,8 @@ export class City {
       const close = this.distance(t.i, t.j, x, z) < this.detail;
       for (const o of t.mesh.near) o.visible = close;
       for (const o of t.mesh.far) o.visible = !close;
+      const r = t.mesh.reach, far = Math.max(SMALL, this.detail * 0.85);
+      for (const o of t.mesh.small) o.object.visible = Math.hypot(Math.max(0, Math.abs(x - o.x) - r), Math.max(0, Math.abs(z - o.z) - r)) < far;
     }
     const near = [...this.tiles.values()].filter((t) => this.distance(t.i, t.j, x, z) < 320);
     this.lampMap.update(x, z, near.flatMap((t) => t.mesh.lamps), near.flatMap((t) => t.mesh.shops));

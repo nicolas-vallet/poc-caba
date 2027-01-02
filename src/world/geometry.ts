@@ -4,6 +4,21 @@ import type { Poly } from '../map/types';
 /** The mesh that came out of a builder, for those who change a part of it later. */
 export interface Slot { geometry: THREE.BufferGeometry | null; material: THREE.Material | null }
 
+/** How a part moves: turns around an axis through `at`, in the frame of its model. */
+export interface Motion {
+  at: [number, number, number];
+  axis: [number, number, number];
+  /** Largest angle of a swing, rad. None: it keeps turning. */
+  swing?: number;
+  /** rad/s. */
+  speed: number;
+  phase?: number;
+  /** 0 moves by itself … 1 moves with the wind. */
+  wind?: number;
+  /** Rises and falls by as much, m. */
+  bob?: number;
+}
+
 /** Collects coloured triangles and turns them into one BufferGeometry. */
 export class MeshBuilder {
   readonly pos: number[] = [];
@@ -13,6 +28,10 @@ export class MeshBuilder {
   readonly wall: number[] = [];
   readonly seed: number[] = [];
   readonly surf: number[] = [];
+  /** Pivot (3), axis and bob (4), then swing, speed, phase and wind (4). See materials.moving. */
+  readonly pivot: number[] = [];
+  readonly axis: number[] = [];
+  readonly move: number[] = [];
   readonly slot: Slot = { geometry: null, material: null };
   private s: [number, number, number] = [0.85, 0, 0];
   private c = new THREE.Color();
@@ -22,6 +41,15 @@ export class MeshBuilder {
   get size(): number { return this.pos.length / 3; }
   /** What has been added since there were `from` vertices. */
   since(from: number): { slot: Slot; from: number; count: number } { return { slot: this.slot, from, count: this.size - from }; }
+
+  /** Everything since there were `from` vertices moves like this. */
+  motion(from: number, m: Motion): void {
+    for (let i = from; i < this.size; i++) {
+      this.pivot.push(...m.at);
+      this.axis.push(...m.axis, m.bob ?? 0);
+      this.move.push(m.swing ?? 0, m.speed, m.phase ?? 0, m.wind ?? 0);
+    }
+  }
 
   /** Roughness, metalness and EMIT code of what is added next. */
   mat(roughness = 0.85, metalness = 0, emit = 0): this {
@@ -140,6 +168,14 @@ export class MeshBuilder {
     for (const v of m.col) this.col.push(v);
     for (const v of m.uv) this.uv.push(v);
     for (const v of m.surf) this.surf.push(v);
+    // Two neighbours do not swing together, but the parts of one thing do.
+    const late = (x * 1.7 + z * 2.3) % 6.283;
+    for (let i = 0; i < m.pivot.length; i += 3) {
+      const px = m.pivot[i] * size, pz = m.pivot[i + 2] * size, k = (i / 3) * 4, ax = m.axis[k], az = m.axis[k + 2];
+      this.pivot.push(x + c * px - s * pz, y + m.pivot[i + 1] * size, z + s * px + c * pz);
+      this.axis.push(c * ax - s * az, m.axis[k + 1], s * ax + c * az, m.axis[k + 3]);
+      this.move.push(m.move[k], m.move[k + 1], m.move[k + 2] + late, m.move[k + 3]);
+    }
   }
 
   build(): THREE.BufferGeometry {
@@ -154,6 +190,9 @@ export class MeshBuilder {
     set('aSurf', this.surf, 3);
     set('aWall', this.wall, 4);
     set('aSeed', this.seed, 1);
+    set('aPivot', this.pivot, 3);
+    set('aAxis', this.axis, 4);
+    set('aMove', this.move, 4);
     this.slot.geometry = g;
     return g;
   }

@@ -85,6 +85,12 @@ La caisse, commune au taxi et aux missions, et les missions réussies sont gard�
 
 **Test de fluidité** (touche P) : même lieu, même heure et même temps, dans les trois qualités, pendant 40 secondes environ. Le résultat est un texte à copier. « Un poursuivant » est le coût de la physique d'un véhicule de plus, sans la réflexion de son conducteur, qui n'existe pas encore.
 
+## Décor et vie de la rue
+
+Le petit mobilier est dessiné par carrés de 50 m, autour du joueur seulement ; ce qui bouge (balançoires, linge, drapeaux, enseignes, calesita, fontaine) est animé par la carte graphique, sans travail pour le processeur. Les pigeons s'envolent quand on approche, au klaxon et au bruit d'un choc. Les chiens suivent leur maître et s'écartent des véhicules. Les feuilles volent avec le vent et derrière les voitures, et collent au sol sous la pluie. Pour ajouter un objet : son dessin dans `src/world/extras.ts`, son poids et sa résistance dans `stuff.ts`, sa place dans `tools/decor.py`.
+
+L'image est calculée à la résolution de la qualité choisie, puis agrandie à celle de l'écran avec un léger renforcement des contours (`src/world/picture.ts`).
+
 ## Ce qui est réel, ce qui ne l'est pas
 
 | Élément | Origine |
@@ -100,6 +106,10 @@ La caisse, commune au taxi et aux missions, et les missions réussies sont gard�
 | Feu : puissance, durée, seuils d'inflammation | Ordres de grandeur d'essais publiés pour les voitures ; **estimés** pour les autres véhicules, les arbres, le mobilier et les commerces (`src/fire/fuels.ts`) |
 | Camion et équipement des bomberos, nombre de sapeurs, composition du mobilier qui brûle | **Inventés** ; gyrophares rouges, comme le veut la loi 24.449 (art. 32) |
 | Ambulances | Gabarit d'une Mercedes-Benz Sprinter, modèle que la Ville emploie ; gyrophares verts, comme le veut la loi 24.449 (art. 32). Livrées et trajets **inventés** |
+| Calesita de la Plaza Almagro | Overture Places pour l'emplacement ; manège et chevaux d'un modèle courant, **inventés** |
+| Bennes à gravats, échafaudages, chantiers, boîtes aux lettres, panneaux, chariots, sacs, tables d'échecs, niches, guirlandes, enseignes au néon, étalages des commerces | **Inventés** (6e valeur à 1 dans la liste `d` des tuiles) ; les étalages suivent le type réel du commerce |
+| Drapeaux, pancartes d'agences, toits aménagés, plaques d'égout, feuilles mortes | **Inventés** par le jeu, sans donnée dans les tuiles (`src/world/decor.ts`) |
+| Pigeons, chiens et leurs promeneurs, feuilles et papiers au vent | **Inventés** (`src/world/life.ts`) |
 | Terrasses, potelets, arceaux, poteaux et câbles, poubelles, fresques, affiches, pots de fleurs, linge | **Inventés** (6e valeur à 1 dans la liste `d` des tuiles) |
 | Passages piétons, feux, stations Ecobici | OpenStreetMap (position ramenée au trottoir le plus proche) |
 | Lignes de colectivos : numéros, tracés, ordre et place des arrêts | Horaires officiels (GTFS, Ville de Buenos Aires), **état de 2019** : 45 lignes, 85 tracés, 294 arrêts. Deux tracés (ligne 2 vers Lomas del Mirador, ligne 15 vers Valentín Alsina) sont écartés, car des sens de rue ont changé |
