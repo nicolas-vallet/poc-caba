@@ -17,7 +17,25 @@ const SKINS = [0xd9a98a, 0xc8906c, 0xe3bb9f, 0xa8704e, 0xb98261, 0x84543a];
 const HAIRS = [0x18110d, 0x2b1b12, 0x4a2f1c, 0x0c0a09, 0x7b5a36, 0x8b8985, 0x5d2a18];
 
 /** Something to do at a place: hail a taxi, walk to its door. */
-export interface Task { x: number; z: number; /** Which way to look once there. */ face: number; hail: boolean; there: boolean }
+export interface Task { x: number; z: number; /** Which way to look once there. */ face: number; hail: boolean; there: boolean; /** On the telephone. */ phone?: boolean }
+
+/** Somebody who will not get up again without help. */
+export interface Wound {
+  /** Seconds left to live, or Infinity for those who will pull through. */
+  life: number;
+  dead: boolean;
+  /** Seconds since the blow, and how much blood there is, 0 … 1. */
+  age: number; blood: number;
+  /** Height of the stretcher it lies on, m; 0 on the ground. */
+  lift: number;
+  /** The vehicle that did it. */
+  by: Vehicle | null;
+}
+
+/** From what speed a blow leaves somebody on the ground, m/s. */
+const HARD = 5;
+/** Share of people on foot killed by a vehicle at this speed, m/s: 10 % at 37 km/h, 25 % at 51, 50 % at 68, 75 % at 80 (Tefft, AAA Foundation, 2011), put on a simple curve. */
+export const deadly = (speed: number) => 1 / (1 + Math.exp((68 - speed * 3.6) / 13));
 
 export interface Walker {
   x: number; z: number; heading: number; speed: number; pace: number; phase: number; tall: number;
@@ -37,6 +55,7 @@ export interface Walker {
   lost: number; lx: number; lz: number; tries: number;
   /** Somebody with a part to play: never leaves, and goes back to their place. */
   stays?: boolean;
+  wound?: Wound | null;
   /** Colour of the umbrella, or -1 for those who forgot it, and how far it is open. */
   brolly: number; open: number;
 }
@@ -109,6 +128,8 @@ export function dress(random: () => number): number[] {
 export class People {
   readonly group = new THREE.Group();
   target = 110;
+  /** Share of them who are out at this hour, 0 … 1. */
+  out = 1;
   /** 0 dry … 1 downpour: umbrellas open, the others hurry, and fewer go out. */
   rain = 0;
   /** Fires: everybody runs from within r metres, and some stop further away to look. */
@@ -162,7 +183,7 @@ export class People {
   }
 
   /** Somebody gets out of a vehicle in a hurry. */
-  escape(x: number, z: number, heading: number, kind = this.random() < 0.5 ? 1 : 0, tint = dress(this.random)): void {
+  escape(x: number, z: number, heading: number, kind = this.random() < 0.5 ? 1 : 0, tint = dress(this.random)): Walker {
     const pace = 1.1 + this.random() * 0.5;
     const w: Walker = {
       x, z, heading, speed: 3, pace, phase: 0, tall: (kind ? 0.93 : 1) + this.random() * 0.1 - 0.04, edge: this.graph.edges[0], s: 0, side: 1, out: 1.6, rest: 0, down: 0, push: [0, 0], flee: 0,
@@ -171,12 +192,12 @@ export class People {
     this.kinds.set(w, kind);
     this.add(w, x, z, heading);
     w.flee = 1.6 + this.random();
+    return w;
   }
 
   /** Somebody with a part to play waits at a place until they are let go. */
   post(x: number, z: number, face: number, woman: boolean, tint: number[]): Walker {
-    this.escape(x, z, face, woman ? 1 : 0, tint);
-    const list = this.walkers[woman ? 1 : 0], w = list[list.length - 1];
+    const w = this.escape(x, z, face, woman ? 1 : 0, tint);
     Object.assign(w, { flee: 0, speed: 0, stays: true, task: { x, z, face, hail: false, there: true } });
     return w;
   }
@@ -190,20 +211,38 @@ export class People {
   }
 
   /** Somebody gets off a bicycle, or is thrown from it with the velocity `thrown`. */
-  dismount(kind: number, tint: number[], x: number, z: number, heading: number, thrown: [number, number] | null): void {
-    this.escape(x, z, heading, kind, tint);
-    const w = this.walkers[kind][this.walkers[kind].length - 1];
+  dismount(kind: number, tint: number[], x: number, z: number, heading: number, thrown: [number, number] | null, by: Vehicle | null = null): void {
+    const w = this.escape(x, z, heading, kind, tint);
     if (!thrown) return;
     w.flee = 0;
     w.down = FALL + Math.min(3, Math.hypot(...thrown) * 0.2);
     w.push = thrown;
+    this.strike(w, Math.hypot(...thrown), by);
   }
+
+  /** What a blow does to somebody who is already falling. Those with a part to play always get up. */
+  private strike(w: Walker, speed: number, by: Vehicle | null): void {
+    if (speed >= HARD && !w.stays && !w.wound?.dead) {
+      const p = deadly(speed), r = this.random(), was = w.wound;
+      w.task = null;
+      w.wound = {
+        life: r < p / 2 ? 0 : r < p ? 70 + this.random() * 90 : was?.life ?? Infinity, dead: false, age: was?.age ?? 0, lift: 0, by: by ?? was?.by ?? null,
+        blood: Math.max(was?.blood ?? 0, Math.min(1, 0.15 + p * 0.8 + (speed - HARD) * 0.03)),
+      };
+    }
+    this.onHit(w, speed, by);
+  }
+
+  onDeath: (w: Walker) => void = () => {};
+
+  /** Everybody who waits for an ambulance, or is in the hands of its crew. */
+  wounded(): Walker[] { return this.walkers.flatMap((l) => l.filter((w) => w.wound)); }
 
   /** Sends the best placed person to the kerb to hail a taxi. `score` rates a spot, 0 to refuse it. */
   hail(score: (e: Edge, s: number, x: number, z: number) => number): Walker | null {
     let best: Walker | null = null, top = 0;
     for (const w of this.walkers.flat()) {
-      if (w.task || w.down > 0 || w.cross || w.via.length) continue;
+      if (w.task || w.down > 0 || w.stays || w.cross || w.via.length) continue;
       const p = this.kerb(w), k = Math.hypot(p.x - w.x, p.z - w.z) > 5 || this.push(p.x, p.z, 0.28) ? 0 : score(w.edge, w.s, p.x, p.z);
       if (k > top) { top = k; best = w; }
     }
@@ -235,7 +274,7 @@ export class People {
     Object.assign(w, { x, z, heading, speed: 0, down: 0, flee: 0, rest: 0, push: [0, 0], task: null });
     this.settle(w);
     const list = this.walkers[this.kinds.get(w) ?? 0];
-    if (list.length >= People.MAX) list.splice(list.findIndex((o) => !o.stays), 1);
+    if (list.length >= People.MAX) { const i = list.findIndex((o) => !o.stays && !o.wound); list.splice(Math.max(0, i), 1); }
     list.push(w);
   }
 
@@ -308,6 +347,7 @@ export class People {
     for (const list of this.walkers)
       for (const w of list)
         for (const v of vehicles) {
+          if (w.wound?.lift) break;
           if (Math.abs(w.x - v.x) > 7 || Math.abs(w.z - v.z) > 7) continue;
           const r = w.down > 0 ? 0.42 : 0.28, c = touchCircle(w.x, w.z, r, v);
           if (!c) continue;
@@ -317,7 +357,9 @@ export class People {
           w.x += c.nx * c.depth;
           w.z += c.nz * c.depth;
           if (speed > 2.2 || w.down > 0) {
-            if (w.down <= 0) { w.down = FALL + Math.min(3, speed * 0.2); w.heading = Math.atan2(-me.vz, -me.vx); this.onHit(w.x, w.z, speed); }
+            const up = w.down <= 0;
+            if (up) { w.down = FALL + Math.min(3, speed * 0.2); w.heading = Math.atan2(-me.vz, -me.vx); }
+            if (up || speed >= HARD) this.strike(w, speed, v);
             w.push = [me.vx, me.vz];
           } else if (speed > 0.2) { w.heading = Math.atan2(c.nz, c.nx); w.flee = 0.35; }
           const wall = this.push(w.x, w.z, r);
@@ -339,18 +381,19 @@ export class People {
         const up = w.down <= 0, k = this.struck(w.x, w.z, up ? 0.28 : 0.4, up ? Math.cos(w.heading) * w.speed : w.push[0], up ? Math.sin(w.heading) * w.speed : w.push[1]);
         if (!k) continue;
         if (!up) w.push = [k.vx, k.vz];
-        else if (k.speed > 1.5) { w.down = FALL + Math.min(3, k.speed * 0.3); w.push = [k.vx, k.vz]; w.heading = Math.atan2(-k.vz, -k.vx); this.onHit(w.x, w.z, k.speed); }
+        else if (k.speed > 1.5) { w.down = FALL + Math.min(3, k.speed * 0.3); w.push = [k.vx, k.vz]; w.heading = Math.atan2(-k.vz, -k.vx); this.strike(w, k.speed * 0.5, null); } // a thing is lighter than a car
         else w.flee = 0.35;
       }
   }
 
-  onHit: (x: number, z: number, speed: number) => void = () => {};
+  onHit: (w: Walker, speed: number, by: Vehicle | null) => void = () => {};
 
   /** The player walks into people: both give way, and whoever is run into staggers. */
   shove(x: number, z: number, r: number, speed: number): [number, number] | null {
     let px = 0, pz = 0;
     for (const list of this.walkers)
       for (const w of list) {
+        if (w.wound?.lift) continue;
         const dx = x + px - w.x, dz = z + pz - w.z, min = r + (w.down > 0 ? 0.35 : 0.26), d = Math.hypot(dx, dz);
         if (d >= min || d < 1e-6) continue;
         const k = (min - d) / d;
@@ -375,8 +418,8 @@ export class People {
     this.apart();
     let shown = 0;
     this.walkers.forEach((list, kind) => {
-      for (let n = 0; list.length < (kind > 1 ? 0 : Math.min(People.MAX, this.target / 2)) * (1 - 0.45 * this.rain) && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
-      for (let i = list.length - 1; i >= 0; i--) if (!list[i].stays && Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);
+      for (let n = 0; list.length < (kind > 1 ? 0 : Math.min(People.MAX, this.target / 2)) * (1 - 0.45 * this.rain) * this.out && n < (this.started ? 1 : 200); n++) this.spawn(kind, x, z);
+      for (let i = list.length - 1; i >= 0; i--) if (!list[i].stays && !list[i].wound && Math.hypot(list[i].x - x, list[i].z - z) > DROP) list.splice(i, 1);
       for (const w of list) this.step(w, dt, player, fast);
       this.draw(kind, list);
       for (const w of list) if (w.open > 0.02 && w.down <= 0) this.cover(shown++, w);
@@ -456,6 +499,13 @@ export class People {
   }
 
   private step(w: Walker, dt: number, player: Obstacle | null, fast: Vehicle[]): void {
+    if (w.wound) {
+      const o = w.wound;
+      o.age += dt;
+      if (!o.dead && (o.life -= dt) <= 0) { o.dead = true; this.onDeath(w); }
+      if (o.lift) return;
+      w.down = Math.max(FALL - 1.5 + dt, w.down); // falls, then lies there
+    }
     if (w.down > 0) {
       if ((w.down -= dt) <= 0 && !w.task) this.settle(w);
       w.x += w.push[0] * dt;
@@ -581,14 +631,14 @@ export class People {
 
   private draw(kind: number, list: Walker[]): void {
     const crowd = this.crowds[kind], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
-    list.forEach((w, i) => crowd.set(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z), w.z), q.setFromAxisAngle(up, -w.heading), one),
-      [w.phase, Math.min(1.25, w.speed / 1.5), w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : w.task?.hail && w.task.there ? -1 : 0, w.tall + (w.open > 0.02 && w.down <= 0 ? 5 : 0)], w.tint));
+    list.forEach((w, i) => crowd.set(i, m.compose(new THREE.Vector3(w.x, this.height(w.x, w.z) + (w.wound?.lift ?? 0), w.z), q.setFromAxisAngle(up, -w.heading), one),
+      [w.phase, Math.min(1.25, w.speed / 1.5), w.wound?.lift ? 3 : w.down > 0 ? Math.min(1, 0.35 + (FALL - Math.min(FALL, w.down)) * 4, w.down * 1.6) : w.task?.there ? (w.task.hail ? -1 : w.task.phone ? -2 : 0) : 0, w.tall + (w.open > 0.02 && w.down <= 0 ? 5 : 0)], w.tint));
     crowd.show(list.length);
   }
 
   /** Those who stand on or near the carriageway, for the traffic to avoid. */
   obstacles(): Obstacle[] {
-    return this.walkers.flat().filter((w) => w.down > 0 || this.height(w.x, w.z) < 0.1).map((w) => { const v = w.down > 0 ? 0 : w.speed; return { x: w.x, z: w.z, r: 0.3, vx: Math.cos(w.heading) * v, vz: Math.sin(w.heading) * v }; });
+    return this.walkers.flat().filter((w) => (w.down > 0 && !w.wound?.lift) || this.height(w.x, w.z) < 0.1).map((w) => { const v = w.down > 0 ? 0 : w.speed; return { x: w.x, z: w.z, r: 0.3, vx: Math.cos(w.heading) * v, vz: Math.sin(w.heading) * v }; });
   }
 
   /** Everybody, for those who walk with them. */

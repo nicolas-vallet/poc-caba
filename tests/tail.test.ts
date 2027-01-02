@@ -15,6 +15,8 @@ import { CollisionWorld } from '../src/world/collision';
 const read = (f: string) => JSON.parse(readFileSync(f, 'utf8'));
 const dir = 'public/map/almagro', index: MapIndex = read(`${dir}/index.json`), net = new RoadNetwork(read(`${dir}/roads.json`));
 const cola: Mission = read('src/missions/files/la-cola.json');
+/** Nobody burns anything, nobody calls anybody. */
+const peace = { pour: () => {}, ignite: () => {}, flames: () => null, watched: () => false, alert: () => 0, forget: () => {}, dusk: () => {} };
 const DT = 1 / 30;
 const dice = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
@@ -35,7 +37,7 @@ function play(seed: number, cars = 46) {
     spawn: (kind, paint, at) => fleet.add(new Vehicle(kind, paint, at.x, at.z, at.angle)),
     free: () => true,
     release: (v, gone) => { if (v.driver) traffic.forget(v, gone); traffic.watched.delete(v); if (gone) fleet.remove(v); },
-    has: (v) => fleet.all.has(v), send: (v, to) => traffic.depart(v, to.x, to.z), vehicles: () => fleet.all,
+    has: (v) => fleet.all.has(v), send: (v, to) => traffic.depart(v, to.x, to.z), vehicles: () => fleet.all, ...peace,
     post: (at, woman, tint) => people.post(at.x, at.z, at.angle, woman, tint), around: (w) => people.has(w), dismiss: (w) => people.dismiss(w),
     put: (at) => Object.assign(me, { x: at.x, z: at.z, vehicle: null, driving: false }), say: () => {},
   });

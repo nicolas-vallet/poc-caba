@@ -60,11 +60,13 @@ export class Menu {
   private fill(): void {
     const p = this.progress, n = p.rides;
     $('purse').textContent = `En poche ${pesos(p.cash)}, à la banque ${pesos(p.bank)}, ${n} course${n > 1 ? 's' : ''} de taxi`;
+    const now = this.missions.offers();
     $('jobs').replaceChildren(...this.missions.list.map((m) => {
       const li = document.createElement('li'), b = document.createElement('strong'), was = p.missions[m.id];
       b.textContent = m.title;
-      const state = this.missions.active === m ? 'En cours.' : was ? `Réussie ${was.done} fois, meilleure paie ${pesos(was.best)}.` : `À faire : voir ${m.cast[m.contact].name}, ${m.places[m.cast[m.contact].at].street} y ${m.places[m.cast[m.contact].at].corner}.`;
-      li.append(b, ` ${m.summary} ${state}`);
+      if (!this.missions.open(m)) { const before = this.missions.list.find((o) => o.id === m.after)!; li.append(b, ` Pas encore ouverte : terminez d'abord « ${before.title} ».`); return li; }
+      const state = this.missions.active === m ? 'En cours.' : was ? `Réussie ${was.done} fois, meilleure paie ${pesos(was.best)}.${now.includes(m) ? ` ${m.cast[m.contact].name} la propose encore, à moitié prix.` : ''}` : `À faire : voir ${m.cast[m.contact].name}, ${m.places[m.cast[m.contact].at].street} y ${m.places[m.cast[m.contact].at].corner}.`;
+      li.append(b, ` ${was ? m.learnt : m.summary} ${state}`);
       return li;
     }));
     $('give-up').hidden = !this.missions.busy;

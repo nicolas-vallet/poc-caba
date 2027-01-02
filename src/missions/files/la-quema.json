@@ -1,0 +1,66 @@
+{
+  "id": "la-quema",
+  "title": "La quema",
+  "summary": "Brûler de nuit le pick-up de Quique, et disparaître avant les bomberos.",
+  "learnt": "Le pick-up de Quique a brûlé rue Rocamora. Un homme le gardait : il s'est brûlé les mains, et il connaît le nom de Lautaro. Beto, lui, ne dit pas tout sur Damián.",
+  "contact": "beto",
+  "pay": 220000,
+  "after": "la-cola",
+  "night": 22,
+  "call": { "who": "beto", "es": "Lautaro, soy Beto. Pasá por Yapeyú cuando puedas. Por teléfono no.", "fr": "Lautaro, c'est Beto. Passe rue Yapeyú quand tu peux. Pas au téléphone." },
+  "places": {
+    "beto": { "street": "Yapeyú", "corner": "Avenida Rivadavia", "metres": 36, "towards": "Don Bosco", "on": "pavement" },
+    "bidon": { "street": "Yapeyú", "corner": "Avenida Rivadavia", "metres": 41, "towards": "Don Bosco", "on": "pavement" },
+    "auto": { "street": "Yapeyú", "corner": "Avenida Rivadavia", "metres": 66, "towards": "Don Bosco" },
+    "esquina": { "street": "Rocamora", "corner": "Gascón", "metres": 28, "towards": "Francisco Acuña de Figueroa" },
+    "vereda": { "street": "Rocamora", "corner": "Gascón", "metres": 32, "towards": "Francisco Acuña de Figueroa", "on": "pavement" },
+    "camioneta": { "street": "Rocamora", "corner": "Gascón", "metres": 74, "towards": "Francisco Acuña de Figueroa" }
+  },
+  "cast": {
+    "beto": { "name": "Beto", "at": "beto", "look": ["#3b2a22", "#1f2430", "#c8906c", "#8b8985"] }
+  },
+  "vehicles": {
+    "auto": { "kind": "auto", "paint": 2, "at": "auto" },
+    "camioneta": { "kind": "auto", "paint": 25, "at": "camioneta" }
+  },
+  "offer": [
+    { "who": "beto", "es": "Quique le contó a Mirta qué había en mi camión. Alguien tiene que explicarle que eso no se hace.", "fr": "Quique a raconté à Mirta ce qu'il y avait dans mon camion. Il faut que quelqu'un lui explique que ça ne se fait pas." },
+    { "who": "yo", "es": "Yo no le pego a nadie, Beto.", "fr": "Je ne frappe personne, Beto." },
+    { "who": "beto", "es": "¿Quién habló de pegar? Hablo de la camioneta. Duerme en la calle, en Rocamora. Acá tenés nafta, y el auto que está ahí no tiene dueño.", "fr": "Qui a parlé de frapper ? Je parle du pick-up. Il dort dans la rue, à Rocamora. Voilà de l'essence, et la voiture là-bas n'a pas de propriétaire." },
+    { "who": "yo", "es": "¿Y si hay alguien adentro?", "fr": "Et s'il y a quelqu'un dedans ?" },
+    { "who": "beto", "es": "Mirá antes. Esperá a que no pase nadie, y cuando prenda, caminá para otro lado. Tu hermano lo hacía con los ojos cerrados. ¿Vas?", "fr": "Regarde avant. Attends que personne ne passe, et quand ça prend, va voir ailleurs. Ton frère faisait ça les yeux fermés. Tu y vas ?" }
+  ],
+  "refused": { "who": "beto", "es": "Pensalo. Las deudas también prenden solas.", "fr": "Réfléchis. Les dettes aussi prennent feu toutes seules." },
+  "steps": [
+    { "type": "take", "at": "bidon", "text": "Prenez le bidon d'essence, à côté de Beto", "save": true },
+    { "type": "board", "vehicle": "auto", "text": "Montez dans la voiture, un peu plus loin dans la rue" },
+    {
+      "type": "drive", "vehicle": "auto", "to": "esquina", "radius": 9,
+      "text": "Allez rue Rocamora, près de Gascón",
+      "calls": [
+        { "left": 1300, "line": { "who": "beto", "es": "Si te ve alguien, va a llamar al 911. Y si llama, cobrás menos.", "fr": "Si quelqu'un te voit, il appellera le 911. Et s'il appelle, tu toucheras moins." } },
+        { "left": 350, "line": { "who": "beto", "es": "Dejá el auto cerca, con la trompa para afuera. Lo vas a necesitar.", "fr": "Laisse la voiture tout près, prête à repartir. Tu en auras besoin." } }
+      ]
+    },
+    {
+      "type": "burn", "target": "camioneta", "seconds": 4, "save": true, "again": { "at": "vereda", "vehicles": { "auto": "esquina" } },
+      "text": "Descendez, attendez que personne ne regarde, et brûlez le pick-up bordeaux"
+    },
+    {
+      "type": "flee", "target": "camioneta", "far": 240,
+      "text": "Fuyez avant l'arrivée des bomberos",
+      "hide": "La police vous cherche : restez loin du feu, ou changez de voiture"
+    },
+    {
+      "type": "phone", "text": "Rendez compte à Beto",
+      "lines": [
+        { "who": "yo", "es": "Ya está. Se ve el humo desde Corrientes.", "fr": "C'est fait. On voit la fumée depuis Corrientes." },
+        { "who": "beto", "es": "Me dicen que había un tipo cuidándola. Se quemó las manos tratando de apagarla.", "fr": "On me dit qu'un type la surveillait. Il s'est brûlé les mains en essayant de l'éteindre." },
+        { "who": "yo", "es": "Miré. No había nadie.", "fr": "J'ai regardé. Il n'y avait personne." },
+        { "who": "beto", "es": "Damián decía lo mismo.", "fr": "Damián disait la même chose." },
+        { "who": "yo", "es": "¿Cuándo hablaste con Damián?", "fr": "Quand est-ce que tu as parlé à Damián ?" },
+        { "who": "beto", "es": "Hace mucho. La plata ya la tenés. Y el auto guardalo, o quemalo también.", "fr": "Il y a longtemps. L'argent, tu l'as déjà. Et la voiture, garde-la, ou brûle-la aussi." }
+      ]
+    }
+  ]
+}

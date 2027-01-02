@@ -23,13 +23,19 @@ export interface PlaceSpec {
 export interface CastSpec { name: string; at: string; woman?: boolean; /** Colours of top, bottom, skin, hair. */ look: string[]; /** Comes out of a vehicle during the mission; not there before. */ later?: boolean }
 export interface VehicleSpecIn { kind: VehicleKind; paint: number; at: string }
 
-/** `save`: after a failure, the mission can start again from this step. */
-export type Step = { text: string; save?: boolean } & (
+/** `save`: after a failure, the mission can start again from this step; `again` says where the player and the vehicles are then, if not where they were at first. */
+export type Step = { text: string; save?: boolean; again?: { at: string; vehicles?: Record<string, string> } } & (
   | { type: 'board'; vehicle: string }
   | { type: 'drive'; vehicle: string; to: string; radius: number; /** Seconds allowed. */ limit?: number; /** Words on the phone when so many metres are left. */ calls?: { left: number; line: Line }[] }
   | { type: 'talk'; with: string; lines: Line[] }
   /** A conversation on the phone, wherever the player is. */
   | { type: 'phone'; lines: Line[] }
+  /** Picks up the can of petrol, on foot. */
+  | { type: 'take'; at: string }
+  /** Pours petrol on a vehicle and lights it: so many seconds of holding the key. */
+  | { type: 'burn'; target: string; seconds: number }
+  /** Gets away from the fire unseen by the firefighters: so many metres, and nobody looks for the player any more. */
+  | { type: 'flee'; target: string; far: number; hide: string }
   | Tail
 );
 
@@ -58,6 +64,14 @@ export interface Mission {
   pay: number;
   /** The vehicle whose load is fragile. */
   cargo?: string;
+  /** Opens once this other mission is done. */
+  after?: string;
+  /** What the contact says on the phone when it opens. */
+  call?: Line;
+  /** For the journal, once it is done: what the player has learnt. */
+  learnt: string;
+  /** It happens at night: the clock goes to this hour if it has to. */
+  night?: number;
   offer: Line[];
   refused: Line;
   places: Record<string, PlaceSpec>;
@@ -104,10 +118,23 @@ export function check(m: Mission, graph: StreetGraph, net: RoadNetwork, inside: 
   for (const [name, v] of Object.entries(m.vehicles)) { known('places', v.at, name); if (!SPECS[v.kind]) bad.push(`${name}: no such vehicle`); }
   if (m.cargo) known('vehicles', m.cargo, 'cargo');
   m.offer.forEach((l) => say(l, 'offer'));
+  if (m.call) say(m.call, 'call');
+  if (m.after === m.id) bad.push('waits for itself');
+  if (!m.learnt?.trim()) bad.push('nothing for the journal');
+  const last: Record<string, string> = {};
+  for (const [name, v] of Object.entries(m.vehicles)) last[name] = v.at;
   say(m.refused, 'refused');
   if (!m.steps.length || !m.steps[0].save) bad.push('the first step must be one to start again from');
   m.steps.forEach((s, i) => {
     const by = `step ${i + 1}`;
+    if (s.again) { known('places', s.again.at, by); for (const [v, at] of Object.entries(s.again.vehicles ?? {})) { known('vehicles', v, by); known('places', at, by); } }
+    if (s.type === 'take') { known('places', s.at, by); return; }
+    if (s.type === 'burn' || s.type === 'flee') {
+      known('vehicles', s.target, by);
+      if (s.type === 'burn' && !m.steps.slice(0, i).some((o) => o.type === 'take')) bad.push(`${by}: nothing to set fire with`);
+      if (s.type === 'flee' && m.steps[i - 1]?.type !== 'burn') bad.push(`${by}: flees from nothing`);
+      return;
+    }
     if (s.type === 'talk') { known('cast', s.with, by); s.lines.forEach((l) => say(l, by)); return; }
     if (s.type === 'phone') { s.lines.forEach((l) => say(l, by)); return; }
     known('vehicles', s.vehicle, by);
@@ -120,8 +147,9 @@ export function check(m: Mission, graph: StreetGraph, net: RoadNetwork, inside: 
       if (s.driver) { known('cast', s.driver, by); if (!m.cast[s.driver]?.later) bad.push(`${by}: "${s.driver}" is already in the street`); }
       if (!(s.near > 8 && s.far > s.near + 40)) bad.push(`${by}: no room between too close and too far`);
     }
-    const from = spots[m.vehicles[goes]?.at], to = spots[s.to];
+    const from = spots[last[goes]], to = spots[s.to];
     if (from && to && !graph.route(from, to)) bad.push(`${by}: no way by car to "${s.to}"`);
+    last[goes] = s.to;
   });
   return bad;
 }

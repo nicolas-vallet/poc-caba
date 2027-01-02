@@ -614,7 +614,7 @@ export const materials = {
       varying vec3 vTint;
       mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }`,
     vertex: `{
-      // aJoint: hip/shoulder height, knee/elbow height, side, limb (1 leg, 2 arm). aGait: phase, stride, down (-1: hailing), height (+5 when holding an umbrella).
+      // aJoint: hip/shoulder height, knee/elbow height, side, limb (1 leg, 2 arm). aGait: phase, stride, down (-1: hailing, -2: telephone, 3: on the back), height (+5 when holding an umbrella).
       // On a bicycle: crank angle, 1 riding … 0 left foot on the ground, 0, 10. Lengths as in body.ts, origin under the saddle.
       bool rides = aGait.w > 9.0, holds = !rides && aGait.w > 5.0; float tall = rides ? aGait.w - 9.0 : holds ? aGait.w - 5.0 : aGait.w;
       float s = sin(aGait.x + (aJoint.z > 0.0 ? 3.14159 : 0.0)), c = cos(aGait.x + (aJoint.z > 0.0 ? 3.14159 : 0.0));
@@ -645,14 +645,15 @@ export const materials = {
         bool leg = aJoint.w < 1.5;
         float bend = leg ? -max(0.0, c) * 1.0 * aGait.y : 0.25 + 0.35 * aGait.y;
         bool up_ = holds && !leg && aJoint.z < 0.0; if (up_) bend = 2.1;
+        bool calls = aGait.z < -1.5 && !leg && (aJoint.z < 0.0) != holds; if (calls) bend = 2.5;
         if (transformed.y < aJoint.y) { transformed.xy = rot2(bend) * (transformed.xy - vec2(0.0, aJoint.y)) + vec2(0.0, aJoint.y); objectNormal.xy = rot2(bend) * objectNormal.xy; }
         bool hails = aGait.z < 0.0 && !leg && (aJoint.z < 0.0) != holds; // with the free hand
-        float swing = up_ ? 0.25 : hails ? 2.45 + 0.12 * sin(uTime * 5.0) : (leg ? 0.62 : -0.5) * s * aGait.y;
+        float swing = up_ ? 0.25 : calls ? 1.3 : hails ? 2.45 + 0.12 * sin(uTime * 5.0) : (leg ? 0.62 : -0.5) * s * aGait.y;
         transformed.xy = rot2(swing) * (transformed.xy - vec2(0.0, aJoint.x)) + vec2(0.0, aJoint.x);
       }
       if (!rides) transformed.y += abs(cos(aGait.x)) * 0.035 * aGait.y;
       transformed *= tall;
-      float fall = max(0.0, aGait.z); transformed.xy = rot2(-1.5 * fall) * transformed.xy; transformed.y += 0.14 * fall;
+      float fall = aGait.z > 1.5 ? -1.0 : max(0.0, aGait.z); transformed.xy = rot2(-1.5 * fall) * transformed.xy; transformed.y += 0.14 * abs(fall);
       vTint = aPart < 0.5 ? aTop : aPart < 1.5 ? aBottom : aPart < 2.5 ? aSkin : aPart < 3.5 ? aHair : vec3(0.03);
     }`,
     head: 'varying vec3 vTint;', body: 'diffuseColor.rgb *= vTint;',

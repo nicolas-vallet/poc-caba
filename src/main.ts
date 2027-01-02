@@ -10,10 +10,14 @@ import { FireSound } from './fire/sound';
 import { Input } from './input';
 import cola from './missions/files/la-cola.json';
 import entrega from './missions/files/la-entrega.json';
+import quema from './missions/files/la-quema.json';
+import { Law } from './law/law';
+import { LawView } from './law/view';
 import { type Me, Missions } from './missions/missions';
 import type { Mission } from './missions/script';
 import { MissionView } from './missions/view';
-import { People } from './player/people';
+import { People, type Walker } from './player/people';
+import { Blood, Rescue } from './player/rescue';
 import { Figure, Player, RADIUS } from './player/player';
 import { Seat } from './player/seat';
 import { Progress } from './save';
@@ -43,6 +47,8 @@ import { Precipitation } from './world/precipitation';
 import { Sky } from './world/sky';
 
 const STEP = 1 / 120;
+/** Share of the people who are out at this hour. An estimate. */
+const nightlife = (h: number) => (h >= 7 && h < 21 ? 1 : h >= 21 ? 1 - ((h - 21) / 4) * 0.7 : h < 1 ? 0.475 - h * 0.175 : h < 5 ? 0.3 : 0.3 + ((h - 5) / 2) * 0.7);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 async function start(): Promise<void> {
@@ -84,8 +90,8 @@ async function start(): Promise<void> {
   cyclists.height = (x, z) => city.height(x, z);
   cyclists.onBell = (v) => { if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 60) horns.blow(v, 0); };
   cyclists.onOff = (c, thrown) => {
-    const { v } = c, side = thrown ? 0 : 0.75;
-    people.dismount(c.kind, c.tint, v.x + Math.sin(v.heading) * side, v.z - Math.cos(v.heading) * side, v.heading, thrown);
+    const { v } = c, by = riding && !seat && riding !== v && riding.distance(v.x, v.z) < 2.5 ? riding : null, side = thrown ? 0 : 0.75;
+    people.dismount(c.kind, c.tint, v.x + Math.sin(v.heading) * side, v.z - Math.cos(v.heading) * side, v.heading, thrown, by);
     if (!thrown) return;
     fleet.settle(v);
     if (fleet.all.has(v)) props.topple(v);
@@ -99,6 +105,22 @@ async function start(): Promise<void> {
     return a && b ? [a[0] + b[0], a[1] + b[1]] : a ?? b;
   };
   people.struck = (x, z, r, vx, vz) => props.knock(x, z, r, vx, vz);
+  // People on the ground, who takes them away, and who tells the police.
+  const rescue = new Rescue(graph, fleet, traffic, ambulances, people, { push: (x, z, r) => city.collision.push(x, z, r), height: (x, z) => city.height(x, z) }), blood = new Blood((x, z) => city.height(x, z));
+  rescue.onSend = (c) => { if (c.base) say(`Une ambulance arrive de : ${c.base.name}`, performance.now(), 4000); };
+  const law = new Law(people, (ax, az, bx, bz) => city.collision.sight(ax, 1.6, az, bx, 1.2, bz) === 1), watch = new LawView(law, people);
+  const mine = new WeakSet<Walker>();
+  people.onHit = (w, _, by) => {
+    if (!w.wound || !by || by !== riding || seat) return;
+    mine.add(w);
+    law.commit(w.wound.life <= 0 ? 'death' : 'hurt', w.x, w.z, by);
+  };
+  people.onDeath = (w) => { if (mine.has(w)) missions.death(); };
+  law.onReport = (c, level) => {
+    missions.report(level);
+    say(`${{ fire: 'Incendie volontaire', hurt: 'Piéton renversé', death: 'Piéton tué', theft: 'Véhicule volé' }[c.deed]} : un témoin vous a signalé à la police`, performance.now(), 5000);
+  };
+  law.onCalm = () => say('La police ne vous cherche plus', performance.now(), 4000);
   props.onBreak = (p, x, y, z, speed) => {
     city.putOut(p);
     const soil = p.hold > 0, wood = p.kind === 'tree' || p.kind === 'post';
@@ -128,7 +150,10 @@ async function start(): Promise<void> {
     flames.density = q.effects ? 1 : 0.6;
   };
   const saved = new Progress();
-  const missions: Missions = new Missions([entrega as Mission, cola as Mission], graph, saved, {
+  let puddle: ReturnType<Fires['pour']> | null = null, lastCar: Vehicle | null = null;
+  /** Seen near the fire, and the car that waits around the corner with him. */
+  const arson = (x: number, z: number) => law.commit('fire', x, z, lastCar && Math.hypot(lastCar.x - x, lastCar.z - z) < 70 ? lastCar : null);
+  const missions: Missions = new Missions([entrega as Mission, cola as Mission, quema as Mission], graph, saved, {
     spawn: (kind, paint, at) => fleet.add(new Vehicle(kind, paint, at.x, at.z, at.angle)),
     free: (at, length) => [-0.5, 0, 0.5].every((k) => {
       const x = at.x + Math.cos(at.angle) * length * k, z = at.z + Math.sin(at.angle) * length * k;
@@ -144,6 +169,17 @@ async function start(): Promise<void> {
     has: (v) => fleet.all.has(v),
     send: (v, to) => traffic.depart(v, to.x, to.z),
     vehicles: () => fleet.all,
+    pour: (v, x, z, litres) => {
+      const d = Math.hypot(v.x - x, v.z - z) || 1, k = Math.max(0.3, v.distance(x, z)) * 0.8;
+      puddle = fires.pour(x + ((v.x - x) / d) * k, z + ((v.z - z) / d) * k, litres, false, puddle);
+      arson(x, z);
+    },
+    ignite: (v, x, z, seconds) => { fires.torch(fires.ofVehicle(v), x, z, seconds); arson(x, z); },
+    flames: (v) => fires.burning(v)?.most ?? null,
+    watched: (x, z) => brigade.engines.some((e) => Math.hypot(e.v.x - x, e.v.z - z) < 35 && city.collision.sight(e.v.x, 1.8, e.v.z, x, 1.2, z) === 1),
+    alert: () => law.level,
+    forget: (at) => { law.clear(); for (const s of at) fires.snuff(s.x, s.z, 45); },
+    dusk: (hour) => { if (sky.hour >= 21.5 || sky.hour < 2) return; sky.hour = hour; say('Vous attendez la nuit', performance.now(), 3000); },
     post: (at, woman, tint) => people.post(at.x, at.z, at.angle, woman, tint),
     around: (w) => people.has(w),
     dismiss: (w) => people.dismiss(w),
@@ -157,7 +193,7 @@ async function start(): Promise<void> {
     },
     say: (t, ms) => say(t, performance.now(), ms),
   });
-  missions.onDone = (m, pay) => say(MissionView.paid(m.title, pay, saved.cash), performance.now(), 9000);
+  missions.onDone = (m, pay, less) => say(MissionView.paid(m.title, pay, saved.cash, less), performance.now(), 9000);
   const services = new Services(city.services, saved, (v) => !!fires.burning(v)), counter = new ServiceView(services, saved);
   services.onRepaired = (v, at, price) => {
     fleet.repair(v);
@@ -177,7 +213,7 @@ async function start(): Promise<void> {
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 75, 0.5, 0.85, 0.4);
-  scene.add(city.group, fleet.group, traffic.group, people.group, cyclists.group, effects.group, falling.group, flames.group, brigade.group, life.group, taxi.group, errand.group, counter.group, props.group, player.figure.group, beam, beam.target);
+  scene.add(city.group, fleet.group, traffic.group, people.group, cyclists.group, effects.group, falling.group, flames.group, brigade.group, life.group, taxi.group, errand.group, counter.group, rescue.group, blood.mesh, watch.group, props.group, player.figure.group, beam, beam.target);
   picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
@@ -200,7 +236,12 @@ async function start(): Promise<void> {
   let lamps: boolean | null = null;
   const lampsOn = () => lamps ?? (night.value > 0.3 || weather.rain > 0.3);
   const enter = (v: Vehicle) => {
-    riding = v;
+    // Somebody was driving it: out of the car, and straight to the telephone. A taxi is taken over in agreement.
+    if (v.driver && v.kind !== 'taxi') {
+      const s = Math.sin(v.heading), c = Math.cos(v.heading), w = v.spec.width / 2 + 0.5, crime = law.commit('theft', v.x, v.z, v);
+      if (v.kind !== 'bici') law.victim(crime, people.escape(v.x + s * w + c * 0.4, v.z - c * w + s * 0.4, v.heading - Math.PI / 2));
+    }
+    riding = lastCar = v;
     lamps = null;
     const rig = fleet.enter(v);
     job.drive(v.kind === 'taxi' && !missions.busy ? v : null);
@@ -308,7 +349,7 @@ async function start(): Promise<void> {
       togglePlan(false);
     } else if (job.busy || missions.busy || travel(p.x, p.z)) togglePlan(false); // no shortcut at work
   });
-  const self = (): Me => ({ x: (riding ?? player).x, z: (riding ?? player).z, vehicle: riding, driving: !!riding && !seat, up: player.health > 0 });
+  const self = (): Me => ({ x: (riding ?? player).x, z: (riding ?? player).z, vehicle: riding, driving: !!riding && !seat, up: player.health > 0, uses: input.held('KeyE') && !planOpen });
   const decide = (yes: boolean) => { if (player.health > 0) missions.answer(yes); };
   for (const [id, yes] of [['yes', true], ['no', false], ['again', true], ['stop', false]] as const) $(id).addEventListener('click', (e) => { decide(yes); (e.currentTarget as HTMLElement).blur(); });
   const toggleMenu = (open: boolean) => {
@@ -628,13 +669,18 @@ async function start(): Promise<void> {
       if (!missions.busy && !bench) mischief(dt, at.x, at.z);
       alert(now);
       evacuate();
-      const around = [...people.obstacles(), ...props.obstacles(), ...fires.obstacles(), ...brigade.people(), ...(riding ? [] : [me])];
+      const around = [...people.obstacles(), ...props.obstacles(), ...fires.obstacles(), ...brigade.people(), ...rescue.crews(), ...(riding ? [] : [me])];
       view.setFromProjectionMatrix(lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       traffic.update(dt, sky.time, at.x, at.z, around);
       cyclists.out = (0.35 + 0.65 * sky.day) * (1 - 0.6 * weather.rain);
       cyclists.update(dt, sky.time, at.x, at.z, around);
       brigade.update(dt, at.x, at.z);
       ambulances.update(dt, at.x, at.z);
+      rescue.update(dt, at.x, at.z);
+      blood.update(dt, people.wounded(), weather.rain);
+      law.day = sky.day;
+      law.update(dt, { x: at.x, z: at.z, vehicle: riding });
+      people.out = nightlife(sky.hour);
       people.time = sky.time;
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close, [...traffic.cars, ...cyclists.list.map((c) => c.v), ...(riding ? [riding] : [])]);
       life.update(dt, at.x, at.z, people.everybody(), riding ? null : player, fleet.close);
@@ -671,7 +717,8 @@ async function start(): Promise<void> {
     }
 
     taxi.update(dt);
-    errand.update(dt, at.x, at.z);
+    errand.update(dt, at.x, at.z, player.figure, input.held('KeyE'));
+    watch.update(dt);
     counter.update(at.x, at.z, (x, z) => city.height(x, z));
     sky.update(planOpen ? 0 : dt, riding ? new THREE.Vector3(riding.x, 0, riding.z) : player.figure.group.position);
     if (riding) {
@@ -691,6 +738,7 @@ async function start(): Promise<void> {
       $('ride').hidden = !riding;
       taxi.hud(isNight(sky.hour));
       errand.hud(at.x, at.z);
+      watch.hud();
       if (riding) {
         $('dial').hidden = !!seat;
         $('speed').textContent = String(Math.round(Math.abs(riding.speed) * 3.6));
@@ -705,8 +753,8 @@ async function start(): Promise<void> {
       const coming = waiting && !riding && traffic.cars.filter((v) => v.driver?.bus?.route.calls.some((c, i) => c.stop === waiting && i >= v.driver!.bus!.call))
         .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
       const stop = seat || services.job ? null : services.near(at.x, at.z, !!riding), cost = stop && riding ? bill(riding) : 0;
-      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? (stop ? (cost ? `E : faire réparer chez ${stop.name}, ${pesos(cost)}` : `${stop.name} : rien à réparer`) : '') : offer || missions.talking || services.counter ? '' : missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : stop ? `E : ${stop.name}, déposer ou retirer de l'argent` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
-        : waiting ? `Arrêt ${waiting.name}, lignes ${waiting.lines.join(', ')}${coming ? `. Le ${coming.line} est à ${Math.round(Math.hypot(coming.x - at.x, coming.z - at.z))} m` : ''}` : '';
+      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? (stop ? (cost ? `E : faire réparer chez ${stop.name}, ${pesos(cost)}` : `${stop.name} : rien à réparer`) : '') : offer || missions.talking || services.counter ? '' : missions.act ?? (missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : stop ? `E : ${stop.name}, déposer ou retirer de l'argent` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
+        : waiting ? `Arrêt ${waiting.name}, lignes ${waiting.lines.join(', ')}${coming ? `. Le ${coming.line} est à ${Math.round(Math.hypot(coming.x - at.x, coming.z - at.z))} m` : ''}` : '');
       const play = $<HTMLButtonElement>('play');
       if (play.disabled && city.ready(at.x, at.z, 120)) {
         play.disabled = false;
@@ -736,7 +784,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, life, camera, player, board, get seat() { return seat; }, job, missions, saved, menu, services, counter, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, life, camera, player, board, get seat() { return seat; }, job, missions, law, rescue, blood, saved, menu, services, counter, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

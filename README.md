@@ -19,8 +19,8 @@ npm run build    # site statique dans dist/
 | Espace | sauter, frein à main |
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
-| E | parler à quelqu'un qui a du travail, continuer un dialogue ; au volant devant un garage, faire réparer ; à pied devant une banque, ouvrir le guichet |
-| P | partie : missions, sauvegarde, test de fluidité |
+| E | parler à quelqu'un qui a du travail, continuer un dialogue ; prendre un objet, et le garder enfoncé pour s'en servir ; au volant devant un garage, faire réparer ; à pied devant une banque, ouvrir le guichet |
+| P | partie : journal des missions, sauvegarde, test de fluidité |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
 | H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
 | N | au volant : allumer ou éteindre les phares (ils s'allument seuls la nuit et sous la pluie) |
@@ -68,6 +68,12 @@ Chaque chose qui brûle a une réserve d'énergie, une puissance maximale, une v
 
 Le feu va **12 fois plus vite** que dans la réalité (`PACE` dans `fuels.ts`), comme les journées du jeu. Sources : puissance moyenne de 4,15 MW au plus fort sur 148 essais de voitures ([Fire Technology, 2025](https://link.springer.com/article/10.1007/s10694-025-01701-5)) ; seuils d'inflammation et distance entre voitures, rapport BRANZ SR 255.
 
+## Blessés, témoins et alerte
+
+Un piéton heurté à plus de 18 km/h reste à terre. La part de ceux qui meurent suit une étude américaine (Tefft, AAA Foundation, 2011) : environ 10 % à 37 km/h, 50 % à 68, 75 % à 80. Une demi-minute à deux minutes plus tard selon les rues, une ambulance de la guardia la plus proche s'arrête, deux secouristes soignent le blessé et l'emportent sur un brancard. Les blessés graves meurent si personne n'arrive à temps. Les gens qui donnent du travail se relèvent toujours. La tenue des secouristes est **inventée**.
+
+Un délit ne compte que si un passant le voit : mettre le feu, renverser quelqu'un, prendre une voiture à son conducteur (sauf un taxi). Un passant voit à 42 m le jour et 24 m la nuit, jamais à travers un mur, et pas dans son dos quand l'acte est silencieux. Il téléphone pendant 7 secondes, sous une icône rouge ; s'il tombe avant la fin, la police ne sait rien. L'alerte a trois niveaux : calme, signalé, recherché. Elle baisse d'un niveau en 40 secondes à plus de 140 m, en 16 secondes dans une voiture que personne n'a vue. Il n'y a **pas encore de police** : l'alerte ne joue que sur les missions. Distances et durées **inventées**. Entre 21 h et 7 h, il y a moins de monde dehors, estimation aussi.
+
 ## Chauffeur de taxi
 
 Au volant d'un taxi, des passants au bord du trottoir lèvent le bras (flèche jaune, point jaune sur la mini-carte). S'arrêter près de l'un d'eux le fait monter ; il donne un carrefour ou un lieu réel du quartier, et le chemin qui respecte les sens uniques se dessine sur les cartes. S'arrêter dans le cercle jaune fait payer la course. Les chocs et les longs détours usent la patience du client : à bout, il descend sans payer. L'argent gagné est gardé dans le navigateur.
@@ -91,7 +97,11 @@ Les gens qui ont du travail sont des ronds rouges à lettre sur les cartes. On l
 
 **La cola** : Tito, rue Potosí, derrière l'Hospital Italiano, prête un taxi pour suivre le pick-up bordeaux de Quique jusqu'à Boedo et Independencia, environ 5 à 7 minutes. À moins de 20 m, sa méfiance monte, moins vite dans une file à l'arrêt ou derrière une autre voiture ; un choc la fait bondir. Au-delà de 130 m pendant 15 secondes, il est perdu. Il grille les feux quand la voie est libre. À l'arrivée, on s'arrête entre 20 et 60 m et on observe. Paie : 150.000 pesos. Personnages, histoire, paie et trajet **inventés**, lieux réels.
 
-Une mission est un fichier de `src/missions/files/` : des lieux désignés par une rue, un coin et une distance, des personnages, des véhicules et des étapes (`board` monter, `drive` conduire, `tail` suivre sans se faire voir, `talk` parler, `phone` téléphoner). Le format est décrit dans `src/missions/script.ts`. `npm test` vérifie que chaque nom existe, que chaque lieu est sur la carte et qu'un camion peut s'y rendre. Une nouvelle mission s'ajoute à la liste dans `src/main.ts`.
+**La quema** : après « La cola », Beto appelle. Il faut prendre un bidon à côté de lui, aller rue Rocamora, verser l'essence sur le pick-up de Quique en gardant E enfoncé 4 secondes, puis s'éloigner de 240 m sans être vu des bomberos, qui arrivent environ 80 secondes après le feu. Si la police a été prévenue, il faut aussi attendre qu'elle oublie. La mission se passe la nuit, l'horloge avance à 22 h s'il le faut. Paie : 220.000 pesos, moins 15 % si un témoin a appelé, moins 30 % si Lautaro est recherché, et la moitié si quelqu'un est mort ; ces réductions valent pour toutes les missions. Personnages, histoire et paie **inventés**, lieux réels.
+
+Les missions s'ouvrent l'une après l'autre : le contact téléphone quand la suivante est prête, et chaque contact propose toujours la plus avancée de ses missions. Le journal, touche P, rappelle ce qui a été appris.
+
+Une mission est un fichier de `src/missions/files/` : des lieux désignés par une rue, un coin et une distance, des personnages, des véhicules et des étapes (`board` monter, `drive` conduire, `tail` suivre sans se faire voir, `talk` parler, `phone` téléphoner, `take` prendre le bidon, `burn` mettre le feu, `flee` s'éloigner). Le format est décrit dans `src/missions/script.ts`. `npm test` vérifie que chaque nom existe, que chaque lieu est sur la carte et qu'un camion peut s'y rendre. Une nouvelle mission s'ajoute à la liste dans `src/main.ts`.
 
 L'argent en poche, commun au taxi et aux missions, le compte en banque et les missions réussies sont gardés dans le navigateur. La touche P permet de les copier, de les télécharger et de les reprendre ailleurs.
 
@@ -162,8 +172,9 @@ src/world/                chargement des tuiles, maillages, collisions, ciel, ma
 src/vehicles/             caractéristiques, physique, modèles, dégâts, livrées, lignes de bus, circulation
 src/fire/                 combustibles, propagation, flammes et fumée, suie, sons, pompiers
 src/missions/             format, moteur et fichiers des missions
+src/law/                  délits, témoins, alerte
 src/taxi/                 tarif officiel, courses, taximètre à l'écran
-src/player/ src/ui/       joueur et passants, mini-carte et plan
+src/player/ src/ui/       joueur, passants et secouristes, mini-carte et plan
 ```
 
 La circulation (`src/vehicles/traffic.ts`) est faite de conducteurs qui regardent devant eux :

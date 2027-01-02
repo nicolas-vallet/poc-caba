@@ -72,6 +72,17 @@ export class Figure {
     });
   }
 
+  private held: THREE.Object3D | null = null;
+  /** Something in the right hand, or nothing. */
+  hold(o: THREE.Object3D | null): void {
+    if (o === this.held) return;
+    if (this.held) this.arms[1].remove(this.held);
+    if (o) { o.position.set(0.02, -0.6, 0.04); this.arms[1].add(o); }
+    this.held = o;
+  }
+  /** Empties what it holds, arm forward. */
+  tip(t: number): void { this.arms[1].rotation.z = 1.05 + 0.08 * Math.sin(t * 9); if (this.held) this.held.rotation.z = 0.5; }
+
   /** Riding pose; `phase` turns the pedals, or is null on a motorbike. */
   ride(phase: number | null): void {
     this.torso.rotation.z = -0.45;

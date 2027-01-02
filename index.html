@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>GTA CABA : Almagro</title>
-<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in third person or drive a car, taxi, bicycle, motorbike, truck, bus or ambulance, past the real hospitals, squares and street furniture, with a minimap, a full map, a day and night cycle and changing weather (rain, storms, wind). Work as a taxi driver: pick up clients who hail, follow the route, get paid by the real Buenos Aires meter fares. Play missions for the shady people of the neighbourhood, starting with a fragile delivery by truck. Sound the horn to hurry the traffic. Knock over street furniture that tips, breaks and spills. Crashed vehicles catch fire, fires spread, and fire engines from the real stations put them out. GTA-like, city explorer.">
+<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in third person or drive a car, taxi, bicycle, motorbike, truck, bus or ambulance, past the real hospitals, squares and street furniture, with a minimap, a full map, a day and night cycle and changing weather (rain, storms, wind). Work as a taxi driver: pick up clients who hail, follow the route, get paid by the real Buenos Aires meter fares. Play missions for the shady people of the neighbourhood, with a story: a fragile delivery by truck, a car to follow, a pick-up to burn at night. People who see a crime call the police, and ambulances pick up those who are run over. Sound the horn to hurry the traffic. Knock over street furniture that tips, breaks and spills. Crashed vehicles catch fire, fires spread, and fire engines from the real stations put them out. GTA-like, city explorer.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
@@ -12,6 +12,7 @@
 
 <div id="hud" hidden>
   <div id="where"><strong id="street"></strong><span id="hood"></span></div>
+  <div id="alert" role="status" hidden><strong id="alert-level"></strong><span id="alert-note"></span><meter id="alert-cool" min="0" max="1" aria-label="Temps avant l'oubli"></meter></div>
   <div id="clock"></div>
   <div id="sky"><span id="weather"></span><span id="wind"></span></div>
   <canvas id="mini" width="300" height="300" aria-label="Mini-carte"></canvas>
@@ -29,6 +30,7 @@
     <span id="left"></span>
     <label id="load">Marchandise <meter id="cargo" min="0" max="1" low="0.3" high="0.6" optimum="1"></meter></label>
     <label id="notice" hidden>Méfiance <meter id="doubt" min="0" max="1" low="0.4" high="0.75" optimum="0"></meter></label>
+    <label id="task" hidden>Essence versée <meter id="work" min="0" max="1"></meter></label>
   </div>
   <meter id="health" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Santé"></meter>
   <div id="hint" role="status"></div>
@@ -69,6 +71,7 @@
   <div>
     <h2>Partie</h2>
     <p id="purse"></p>
+    <h3>Journal</h3>
     <ul id="jobs"></ul>
     <button id="give-up" hidden>Abandonner la mission</button>
     <h3>Sauvegarde</h3>
@@ -109,7 +112,7 @@
     <div><dt><kbd>H</kbd></dt><dd>au volant, klaxonner (sonnette à vélo)</dd></div>
     <div><dt><kbd>N</kbd></dt><dd>au volant, allumer ou éteindre les phares</dd></div>
     <div><dt><kbd>B</kbd></dt><dd>gyrophare et sirène, au volant d'une ambulance ou d'un camion de pompiers</dd></div>
-    <div><dt><kbd>E</kbd></dt><dd>parler, continuer un dialogue, faire réparer devant un garage, entrer dans une banque</dd></div>
+    <div><dt><kbd>E</kbd></dt><dd>parler, continuer un dialogue, prendre ou verser (touche maintenue), faire réparer devant un garage, entrer dans une banque</dd></div>
     <div><dt><kbd>P</kbd></dt><dd>partie : missions, sauvegarde, test de fluidité</dd></div>
     <div><dt><kbd>M</kbd></dt><dd>plan du quartier</dd></div>
     <div><dt><kbd>L</kbd></dt><dd>au volant d'un taxi, libre ou hors service</dd></div>
