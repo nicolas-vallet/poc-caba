@@ -36,9 +36,15 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .4em; margin-right:
 #cash { margin-top: 4px; color: var(--sun); }
 #health { position: absolute; left: 50px; bottom: 218px; width: 130px; }
 meter { height: 10px; }
-#choice, #bank, #paint { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
-#choice button, #bank button, #paint button { min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
-#choice button:hover, #choice button:focus-visible, #bank button:hover, #bank button:focus-visible, #paint button:hover, #paint button:focus-visible { background: #3c4753; }
+#gps { position: absolute; left: 20px; bottom: 238px; max-width: 260px; padding: 6px 12px; background: var(--plate); border-left: 6px solid #b45cff; border-radius: 6px; font-size: 15px; }
+#gps strong { display: block; }
+#choice, #bank, #paint, #route, #confirm { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
+#choice button, #bank button, #paint button, #route button, #confirm button { min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
+#choice button:hover, #choice button:focus-visible, #bank button:hover, #bank button:focus-visible, #paint button:hover, #paint button:focus-visible, #route button:hover, #route button:focus-visible, #confirm button:hover, #confirm button:focus-visible { background: #3c4753; }
+#route { bottom: 24px; }
+#route, #confirm { flex-wrap: wrap; width: max-content; max-width: calc(100vw - 40px); }
+#confirm { width: min(560px, calc(100vw - 40px)); border-left: 8px solid #e2492f; }
+#confirm p { flex-basis: 100%; margin: 0; }
 #bank, #paint { flex-wrap: wrap; width: min(780px, calc(100vw - 40px)); }
 #bank p, #paint p { flex-basis: 100%; margin: 0; }
 /* At the top: the vehicle has to stay in sight. */
