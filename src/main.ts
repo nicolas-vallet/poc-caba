@@ -25,7 +25,7 @@ import { Blood, Rescue } from './player/rescue';
 import { Figure, Player, RADIUS } from './player/player';
 import { Seat } from './player/seat';
 import { Progress } from './save';
-import { bill, Services } from './services';
+import { bill, coatPrice, Services } from './services';
 import { isNight } from './taxi/fare';
 import { pesos } from './taxi/fare';
 import { TaxiJob } from './taxi/job';
@@ -40,6 +40,7 @@ import { touchCircle } from './vehicles/physics';
 import { along, progress, StreetGraph } from './vehicles/graph';
 import { Horns } from './vehicles/horn';
 import { Ambulances } from './vehicles/ambulances';
+import { COATS, paintable } from './vehicles/coats';
 import { Cyclists } from './vehicles/cyclists';
 import { Traffic } from './vehicles/traffic';
 import { City } from './world/city';
@@ -205,6 +206,13 @@ async function start(): Promise<void> {
     if (v === riding) { if (v.spec.leans) v.rig!.seat(rider.group); job.reseat(); }
     saved.save();
     say(`${at.name} : réparé pour ${pesos(price)}. En poche ${pesos(saved.cash)}, à la banque ${pesos(saved.bank)}`, performance.now(), 7000);
+  };
+  services.onPainted = (v, at, price, coat) => {
+    fleet.repaint(v, coat);
+    if (v === riding) { if (v.spec.leans) v.rig!.seat(rider.group); job.reseat(); }
+    saved.save();
+    const less = law.disguise(v);
+    say(`${at.name} : repeint en ${COATS[coat].name} pour ${pesos(price)}.${less ? (law.level ? ' L\'alerte baisse d\'un niveau.' : ' La police ne vous cherche plus.') : ''}`, performance.now(), 7000);
   };
   const errand = new MissionView(missions);
   const menu = new Menu(saved, missions);
@@ -583,7 +591,7 @@ async function start(): Promise<void> {
     if (riding) leave();
     player.health = 1;
     player.down = 0;
-    services.counter = null;
+    services.counter = services.booth = null;
     const lost = saved.lose();
     saved.save();
     const at = riding ?? player, h = ambulances.closest(at.x, at.z);
@@ -616,6 +624,7 @@ async function start(): Promise<void> {
       if (input.hit('KeyE') && !offer) {
         const s = missions.near || missions.talking ? null : services.near(at.x, at.z, !!riding && !seat);
         if (services.counter) counter.open(null);
+        else if (services.booth) counter.show(null);
         else if (!s || seat || services.job) missions.next(self());
         else if (s.kind === 'bank') counter.open(s);
         else {
@@ -623,6 +632,16 @@ async function start(): Promise<void> {
           say(no === 'fire' ? 'Le véhicule est en feu : pas question de le rentrer' : no === 'sound' ? 'Rien à réparer' : no === 'moving' ? 'Arrêtez-vous pour faire réparer'
             : no === 'poor' ? `Il faut ${pesos(bill(riding!))} : vous avez ${pesos(saved.cash)} en poche et ${pesos(saved.bank)} à la banque` : `${s.name} : réparation en cours`, now, no ? 4000 : 2500);
         }
+      }
+      if (input.hit('KeyR') && riding && !seat && !services.job && !missions.talking && !missions.asks && missions.phase !== 'failed') {
+        const s = services.near(at.x, at.z, true), no = s && services.refuses(riding);
+        if (services.booth) counter.show(null);
+        else if (no) say(no === 'never' ? 'Un taxi ou un colectivo garde les couleurs de son métier' : no === 'fire' ? 'Le véhicule est en feu : pas question de le rentrer' : no === 'burnt' ? 'La tôle a brûlé : faites d\'abord réparer' : 'Arrêtez-vous pour faire repeindre', now, 4000);
+        else if (s) counter.show({ v: riding, at: s }, law.disguisable);
+      }
+      if (services.booth) {
+        COATS.forEach((_, i) => { if (input.hit(`Digit${i + 1}`) || input.hit(`Numpad${i + 1}`)) counter.spray(i); });
+        if (input.hit('Escape')) counter.show(null);
       }
       if (services.counter) {
         if (input.hit('Digit1') || input.hit('Numpad1')) counter.choose(1);
@@ -645,7 +664,7 @@ async function start(): Promise<void> {
         say(`Qualité d'image : ${picture.quality}`, now);
       }
       if ((riding?.kind === 'ambulancia' || riding?.kind === 'autobomba') && !seat && input.hit('KeyB')) riding.siren = !riding.siren;
-      if (!missions.talking && !services.job && !services.counter && input.hit('KeyF') && player.down <= 0) {
+      if (!missions.talking && !services.job && !services.counter && !services.booth && input.hit('KeyF') && player.down <= 0) {
         if (!riding) {
           const bus2 = openBus(), v = bus2 ?? fleet.nearest(player.x, player.z, 2.4);
           if (bus2) board(bus2);
@@ -667,14 +686,14 @@ async function start(): Promise<void> {
       else if (first && !seat) eyes.look(look.dx, look.dy, look.wheel, riding ? null : (a) => { chase.yaw += a; });
       else chase.look(look.dx, look.dy, look.wheel);
       if (inside() && !riding) player.facing = chase.yaw;
-      const still = missions.talking || !!services.job || !!services.counter; // one listens standing
+      const still = missions.talking || !!services.job || !!services.counter || !!services.booth; // one listens standing
       const fwd = still ? 0 : input.axis(['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
       const side = still ? 0 : input.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
       const jump = input.hit('Space') && !still;
       const c = Math.cos(chase.yaw), s = Math.sin(chase.yaw), n = Math.hypot(fwd, side) || 1;
       acc = Math.min(acc + dt, 0.1);
       for (let k = 0; acc >= STEP; acc -= STEP, k++) {
-        fleet.simulate(riding && !seat ? { throttle: fwd, steer: side, handbrake: input.held('Space') || !!services.job } : null, STEP);
+        fleet.simulate(riding && !seat ? { throttle: fwd, steer: side, handbrake: input.held('Space') || !!services.job || !!services.booth } : null, STEP);
         if (!riding) player.step({ x: (c * fwd - s * side) / n, z: (s * fwd + c * side) / n }, input.held('ShiftLeft', 'ShiftRight'), jump && k === 0, ground, STEP);
       }
       if (!seat && !city.inside(at.x + Math.cos(at.heading) * 6, at.z + Math.sin(at.heading) * 6)) say('Limite de la zone : la suite de la ville viendra plus tard', now);
@@ -804,8 +823,8 @@ async function start(): Promise<void> {
       const close = riding ? null : fleet.nearest(player.x, player.z, 2.4), bus2 = riding ? null : openBus();
       const coming = waiting && !riding && traffic.cars.filter((v) => v.driver?.bus?.route.calls.some((c, i) => c.stop === waiting && i >= v.driver!.bus!.call))
         .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
-      const stop = seat || services.job ? null : services.near(at.x, at.z, !!riding), cost = stop && riding ? bill(riding) : 0;
-      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? (stop ? (cost ? `E : faire réparer chez ${stop.name}, ${pesos(cost)}` : `${stop.name} : rien à réparer`) : '') : offer || missions.talking || services.counter ? '' : missions.act ?? (missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : stop ? `E : ${stop.name}, déposer ou retirer de l'argent` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
+      const stop = seat || services.job || services.booth ? null : services.near(at.x, at.z, !!riding), cost = stop && riding ? bill(riding) : 0;
+      $('hint').textContent = now < noteUntil || riding?.driver?.bus ? note : riding ? (stop ? `${stop.name}. ${cost ? `E : réparer, ${pesos(cost)}` : 'Rien à réparer'}${paintable(riding.kind) && !riding.burnt ? `. R : repeindre, ${pesos(coatPrice(riding))}${law.disguisable ? ' (l\'alerte baissera)' : ''}` : ''}` : '') : offer || missions.talking || services.counter ? '' : missions.act ?? (missions.near ? `E : parler à ${missions.name(missions.busy ? missions.near : missions.list.find((m) => m.id === missions.near)!.contact, missions.list.find((m) => m.id === missions.near) ?? missions.active)}` : stop ? `E : ${stop.name}, déposer ou retirer de l'argent` : bus2 ? `F : monter dans le ${bus2.line} vers ${bus2.driver!.bus!.route.sign}` : close ? `F : ${close.line ? `conduire le colectivo ${close.line}` : close.spec.label.toLowerCase()}`
         : waiting ? `Arrêt ${waiting.name}, lignes ${waiting.lines.join(', ')}${coming ? `. Le ${coming.line} est à ${Math.round(Math.hypot(coming.x - at.x, coming.z - at.z))} m` : ''}` : '');
       const play = $<HTMLButtonElement>('play');
       if (play.disabled && city.ready(at.x, at.z, 120)) {

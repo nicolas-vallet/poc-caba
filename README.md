@@ -20,6 +20,7 @@ npm run build    # site statique dans dist/
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
 | E | parler à quelqu'un qui a du travail, continuer un dialogue ; prendre un objet, et le garder enfoncé pour s'en servir ; au volant devant un garage, faire réparer ; à pied devant une banque, ouvrir le guichet |
+| R | au volant devant un garage : choisir une peinture (1 à 8) |
 | P | partie : journal des missions, sauvegarde, test de fluidité |
 | M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
 | H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
@@ -56,6 +57,7 @@ Le détail n'existe que pour le véhicule où l'on est : environ 240 000 triangl
 Les garages (clé orange) et les banques (`$` vert) sont sur le plan, sur la mini-carte et dans la rue, sous un rond de même couleur.
 
 - **Garage** : s'arrêter près du cercle orange, puis E. En deux secondes et demie, le véhicule redevient neuf : carrosserie, vitres, lampes, direction, moteur. Le prix suit les dégâts, jusqu'à 60.000 pesos pour une voiture, 35.000 pour une moto, 125.000 pour un colectivo. Il se paie en liquide, puis sur le compte en banque. Un véhicule en feu n'est pas accepté, et un moteur mort n'amène plus personne au garage.
+- **Peinture** : au même endroit, R ouvre le nuancier de huit couleurs. Tous les véhicules se repeignent, **sauf les taxis et les colectivos** ; une ambulance ou un camion de pompiers y perd ses inscriptions. Il en coûte 18.000 pesos pour une voiture, 9.000 pour une moto, 3.000 pour un vélo, 35.000 pour un camion. Les bosses restent, et une tôle brûlée se répare d'abord. Si la police vous cherche, l'alerte baisse aussitôt d'un niveau (une seule fois, jusqu'au prochain signalement) et elle ne reconnaît plus le véhicule : le reste s'oublie deux fois et demie plus vite. Prix et effet **inventés**.
 - **Banque** : à pied devant la porte, E ouvre le guichet : tout déposer, retirer 50.000 pesos, tout retirer. Après un accident mortel, **l'argent en poche est perdu, celui de la banque reste**.
 
 ## Hôpitaux et ambulances

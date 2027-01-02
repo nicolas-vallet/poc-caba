@@ -31,6 +31,10 @@ const STYLE: Record<Style, Partial<VehicleSpec>> = {
 };
 export const styleOf = (kind: VehicleKind, paint: number): Style => (kind === 'taxi' ? 'sedan' : STYLES[paint % STYLES.length]);
 
+/** Colour a vehicle leaves the factory with; taxis and buses have liveries. */
+export const baseColour = (kind: VehicleKind, paint: number): number => kind === 'ambulancia' ? WHITE : kind === 'autobomba' ? RED
+  : PAINT[kind][Math.floor(paint / (kind === 'auto' ? STYLES.length : 1)) % PAINT[kind].length];
+
 export const paintCount = (kind: VehicleKind) => PAINT[kind].length * (kind === 'auto' ? STYLES.length : 1);
 const specs = new Map<Style, VehicleSpec>();
 /** Cars do not all have the same size and weight. */
@@ -308,7 +312,7 @@ function cabin(lit: boolean): THREE.BufferGeometry[] {
   return p;
 }
 
-function truck(paint: number, spec: VehicleSpec, lit: boolean): Parts {
+function truck(paint: number, spec: VehicleSpec, lit: boolean, coat: number | null): Parts {
   const { length: L, width: W, wheelbase: B } = spec, f = L / 2, w = W / 2, { HEAD, REAR } = lights(lit), p: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
   const x1 = f - 1.95, low: Shell = { top: [[x1, 1.5], [f - 0.1, 1.5], [f, 1.42]], bottom: [[x1, 0.62], [f - 0.3, 0.55], [f, 0.6]], half: [[x1, w - 0.06], [f - 0.3, w - 0.06], [f, w - 0.14]], power: 9, arches: [[B / 2, 0.5, 0.62]], cuts: [22, 30], open: [x1 + 0.1, f - 0.2, 0.1] };
   p.push(loft(low, paint, LACQUER), box(-0.1, 0.74, 0, L - 0.3, 0.2, 1, 0x1a1b1d));
@@ -319,9 +323,9 @@ function truck(paint: number, spec: VehicleSpec, lit: boolean): Parts {
     p.push(tube([f - 0.08, 1.48, z * (w - 0.13)], [f - 0.26, 2.36, z * (w - 0.15)], 0.045, paint, LACQUER), round(f + 0.01, 0.98, z * (w - 0.3), 0.1, 0.22, 0.4, 0.05, 0x17191b, SHINY), round(f + 0.04, 0.98, z * (w - 0.3), 0.08, 0.14, 0.26, 0.04, LAMP, HEAD));
     p.push(round(f + 0.06, 1.95, z * (w + 0.1), 0.1, 0.5, 0.2, 0.03, BLACK), tube([f - 0.14, 2.2, z * (w - 0.1)], [f + 0.06, 2.1, z * (w + 0.08)], 0.018, BLACK), box(-f + 0.02, 0.82, z, 0.06, 0.14, 0.34, TAIL, REAR), box(-0.4, 0.62, z * (w - 0.06), 2.2, 0.28, 0.05, 0x9fa3a5, STEEL), ring(B / 2, 0.5, z * (w - 0.07), 0.62, 0.02, BLACK, PLASTIC, Math.PI));
     p.push(...[0.35, 0.62].map((y) => box(f - 1.0, y + 0.1, z * (w - 0.12), 0.5, 0.04, 0.16, 0x55595c, STEEL)), box(-B / 2 - 0.75, 0.42, z * (w - 0.2), 0.02, 0.6, 0.34, 0x0b0c0d, TYRE));
-    for (let i = 0; i < 12; i++) p.push(box(-f + 0.3 + i * 0.5, 2.08, z * (w + 0.004), 0.035, 2.3, 0.02, 0xbdbcb6, [0.5, 0.1, 0]));
+    for (let i = 0; i < 12; i++) p.push(box(-f + 0.3 + i * 0.5, 2.08, z * (w + 0.004), 0.035, 2.3, 0.02, coat ?? 0xbdbcb6, [0.5, 0.1, 0]));
   }
-  p.push(panel(-1.05, 2.08, 0, L - 2.15, 2.45, W, 0xd7d6d0, [0.5, 0.1, 0]), round(f, 0.72, 0, 0.16, 0.34, W - 0.12, 0.05, BLACK), box(f + 0.085, 0.72, 0, 0.012, 0.12, 0.4, 0xf1f2f2), box(-f + 0.01, 2.05, 0, 0.03, 2.2, 0.03, 0x8a8a86));
+  p.push(panel(-1.05, 2.08, 0, L - 2.15, 2.45, W, coat ?? 0xd7d6d0, [0.5, 0.1, 0]), round(f, 0.72, 0, 0.16, 0.34, W - 0.12, 0.05, BLACK), box(f + 0.085, 0.72, 0, 0.012, 0.12, 0.4, 0xf1f2f2), box(-f + 0.01, 2.05, 0, 0.03, 2.2, 0.03, 0x8a8a86));
   for (let i = 0; i < 5; i++) p.push(box(f - 0.005, 1.14 + i * 0.07, 0, 0.03, 0.03, 1.3, i % 2 ? CHROME : BLACK, STEEL));
   p.push(round(f - 1.25, 1.4, 0, 0.5, 0.5, W - 0.5, 0.08, 0x24262a, CLOTH), round(f - 1.5, 1.85, 0, 0.14, 0.6, W - 0.5, 0.06, 0x24262a, CLOTH));
   return { solid: p, glass };
@@ -332,14 +336,14 @@ const WHITE = 0xeceeeb;
 const BANDS = [[0x1d8a4a, 0xd8d21c], [0xb3161b, 0xd8d21c]];
 
 /** High-roofed van fitted out as an ambulance, of the size of the Sprinter the City runs. */
-function ambulance(paint: number, spec: VehicleSpec, lit: boolean): Parts {
-  const { length: L, width: W, height: H, wheelbase: B } = spec, f = L / 2, w = W / 2, { HEAD, REAR } = lights(lit), p: THREE.BufferGeometry[] = [], [band, trim] = BANDS[paint % 2];
+function ambulance(paint: number, spec: VehicleSpec, lit: boolean, coat: number | null): Parts {
+  const { length: L, width: W, height: H, wheelbase: B } = spec, f = L / 2, w = W / 2, { HEAD, REAR } = lights(lit), p: THREE.BufferGeometry[] = [], [band, trim] = coat === null ? BANDS[paint % 2] : [coat, coat], main = coat ?? WHITE;
   const r = 0.36, top: Line = [[-f, H - 0.16], [-f + 0.16, H - 0.06], [f - 2.3, H - 0.04], [f - 1.86, H - 0.16], [f - 0.98, 1.36], [f - 0.55, 1.2], [f - 0.14, 1.04], [f, 0.86]];
   const shell: Shell = {
     top, bottom: [[-f, 0.4], [f - 0.4, 0.3], [f, 0.36]], half: [[-f, w - 0.05], [-f + 0.2, w - 0.01], [f - 1, w - 0.01], [f - 0.35, w - 0.05], [f, w - 0.16]],
     power: 7, low: 12, taper: 0.05, bevel: 0.07, arches: [[-B / 2, r, r + 0.06], [B / 2, r, r + 0.06]], cuts: [52, 44],
   };
-  p.push(loft(shell, WHITE, LACQUER), box(0, 0.5, 0, L - 0.9, 0.44, W - 0.6, 0x08090a, TYRE));
+  p.push(loft(shell, main, LACQUER), box(0, 0.5, 0, L - 0.9, 0.44, W - 0.6, 0x08090a, TYRE));
   // Windscreen laid on the slope, between its posts
   const x0 = f - 1.8, y0 = H - 0.25, x1 = f - 1.0, y1 = 1.39, slope = Math.atan2(y1 - y0, x1 - x0), len = Math.hypot(x1 - x0, y1 - y0);
   p.push(box(0, 0, 0, len, 0.03, W - 0.36, GLASS, SHINY).rotateZ(slope).translate((x0 + x1) / 2 + 0.035, (y0 + y1) / 2 + 0.025, 0));
@@ -374,17 +378,17 @@ function ambulance(paint: number, spec: VehicleSpec, lit: boolean): Parts {
 
 const RED = 0xa5120f;
 /** Pumper of the fire brigade: crew cab, lockers behind roller shutters, pump and ladders. */
-function pumper(spec: VehicleSpec, lit: boolean): Parts {
+function pumper(spec: VehicleSpec, lit: boolean, main: number): Parts {
   const { length: L, width: W, height: H, wheelbase: B } = spec, f = L / 2, w = W / 2, { HEAD, REAR } = lights(lit), p: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
   const x1 = f - 3.05, ALU: Surf = [0.42, 0.7, 0], BAND: Surf = [0.3, 0.1, 0];
   const low: Shell = { top: [[x1, 1.55], [f - 0.12, 1.55], [f, 1.46]], bottom: [[x1, 0.55], [f - 0.3, 0.5], [f, 0.55]], half: [[x1, w - 0.03], [f - 0.3, w - 0.03], [f, w - 0.12]], power: 11, arches: [[B / 2, 0.5, 0.62]], cuts: [30, 30], open: [x1 + 0.1, f - 0.2, 0.1] };
-  p.push(loft(low, RED, LACQUER), box(-0.1, 0.72, 0, L - 0.3, 0.22, 1, 0x1a1b1d));
+  p.push(loft(low, main, LACQUER), box(-0.1, 0.72, 0, L - 0.3, 0.22, 1, 0x1a1b1d));
   p.push(loft({ top: [[x1, 2.62], [x1 + 0.25, 2.74], [f - 0.5, 2.72], [f - 0.14, 2.56]], bottom: [[x1, 2.4], [f - 0.14, 2.4]], half: [[x1, w - 0.04], [f - 0.14, w - 0.09]], power: 6, cuts: [18, 26] }, 0xeceeeb, LACQUER));
   glass.push(loft({ top: [[x1 + 0.1, 2.43], [f - 0.15, 2.43], [f - 0.04, 1.52]], bottom: [[x1 + 0.1, 1.5], [f - 0.04, 1.5]], half: [[x1 + 0.1, w - 0.07], [f - 0.04, w - 0.1]], power: 12, cuts: [16, 24] }, GLASS, SHINY));
-  p.push(panel(x1 + 0.06, 2, 0, 0.12, 1, W - 0.1, RED, LACQUER));
+  p.push(panel(x1 + 0.06, 2, 0, 0.12, 1, W - 0.1, main, LACQUER));
   // Body: lockers on both sides, tank in the middle
   const back = -f + 0.1, long = x1 - 0.12 - back, mid = (x1 - 0.12 + back) / 2;
-  p.push(panel(mid, 1.78, 0, long, 1.9, W - 0.08, RED, LACQUER), round(mid, 2.78, 0, long, 0.12, W, 0.03, ALU[1] ? 0xc2c6c8 : 0, ALU));
+  p.push(panel(mid, 1.78, 0, long, 1.9, W - 0.08, main, LACQUER), round(mid, 2.78, 0, long, 0.12, W, 0.03, ALU[1] ? 0xc2c6c8 : 0, ALU));
   for (const z of [-1, 1]) {
     for (const [a, b] of [[x1 - 0.25, x1 - 1.55], [x1 - 1.7, x1 - 3.05], [x1 - 3.2, back + 0.15]]) {
       const c = (a + b) / 2, d = a - b, y0 = Math.abs(c + B / 2) < 0.95 ? 1.32 : 0.95;
@@ -529,24 +533,26 @@ export function flash(o: THREE.Object3D, on: boolean): void {
 }
 
 /** What is not part of the painted body: lettering and beacons. */
-function fittings(kind: VehicleKind, paint: number, line: string | null): THREE.Object3D[] {
+function fittings(kind: VehicleKind, paint: number, line: string | null, coat: number | null): THREE.Object3D[] {
+  // A new coat covers the words, not the beacons.
+  if (coat !== null && (kind === 'ambulancia' || kind === 'autobomba')) return [beacons(kind)];
   return line ? [lettering(line)] : kind === 'ambulancia' ? [words(paint), beacons(kind)] : kind === 'autobomba' ? [brigadeWords(), beacons(kind)] : [];
 }
 
 /** `lit` turns the lights on: parked vehicles keep theirs off. */
-function body(kind: VehicleKind, paint: number, lit: boolean, line: string | null, spec: VehicleSpec, crew: Crew): Parts {
-  const b = shape(kind, paint, lit, line, spec);
+function body(kind: VehicleKind, paint: number, lit: boolean, line: string | null, spec: VehicleSpec, crew: Crew, coat: number | null): Parts {
+  const b = shape(kind, paint, lit, line, spec, coat);
   if (crew !== 'none') b.solid.push(...seated(kind, paint, crew, line));
   return b;
 }
 
-function shape(kind: VehicleKind, paint: number, lit: boolean, line: string | null, spec: VehicleSpec): Parts {
-  if (kind === 'auto' || kind === 'taxi') return car(styleOf(kind, paint), PAINT[kind][Math.floor(paint / (kind === 'auto' ? STYLES.length : 1)) % PAINT[kind].length], spec, lit, kind === 'taxi');
+function shape(kind: VehicleKind, paint: number, lit: boolean, line: string | null, spec: VehicleSpec, coat: number | null): Parts {
+  const colour = coat ?? baseColour(kind, paint);
+  if (kind === 'auto' || kind === 'taxi') return car(styleOf(kind, paint), colour, spec, lit, kind === 'taxi');
   if (kind === 'colectivo') return bus(line, spec, lit);
-  if (kind === 'ambulancia') return ambulance(paint, spec, lit);
-  if (kind === 'autobomba') return pumper(spec, lit);
-  const colour = PAINT[kind][paint % PAINT[kind].length];
-  if (kind === 'camion') return truck(colour, spec, lit);
+  if (kind === 'ambulancia') return ambulance(paint, spec, lit, coat);
+  if (kind === 'autobomba') return pumper(spec, lit, colour);
+  if (kind === 'camion') return truck(colour, spec, lit, coat);
   const p: THREE.BufferGeometry[] = [], { HEAD, REAR } = lights(lit);
   if (kind === 'moto') {
     for (const z of [-.07, .07]) p.push(tube([.675, .31, z], [.44, .92, z], .024, CHROME, STEEL));
@@ -601,14 +607,14 @@ const flat = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
 const shift = (kind: VehicleKind) => (kind === 'colectivo' ? -0.25 : 0);
 
 const cache = new Map<string, Look>();
-function look(kind: VehicleKind, paint: number, lit: boolean, line: string | null): Look {
-  const key = `${kind}${paint}${lit}${line}`, spec = specOf(kind, paint);
+function look(kind: VehicleKind, paint: number, lit: boolean, line: string | null, coat: number | null): Look {
+  const key = `${kind}${paint}${lit}${line}${coat ?? ''}`, spec = specOf(kind, paint);
   let l = cache.get(key);
   if (l) return l;
   const make = (simple: boolean) => {
     coarse.on = simple;
     // A ridden bicycle has its wheels and cranks apart: see moving.
-    const b = body(kind, paint, lit, line, spec, lit ? 'all' : 'none'), ridden = kind === 'bici' && lit;
+    const b = body(kind, paint, lit, line, spec, lit ? 'all' : 'none', coat), ridden = kind === 'bici' && lit;
     if (kind === 'bici' && !lit) b.solid.push(...cranks().map((g) => g.rotateZ(-0.65).translate(CRANK.x, CRANK.y, 0)));
     const on = (ridden ? [] : wheels(kind, spec)).map((w) => wheelGeometry(w).translate(w.x + shift(kind), w.r, w.z));
     coarse.on = false;
@@ -619,9 +625,9 @@ function look(kind: VehicleKind, paint: number, lit: boolean, line: string | nul
   return l;
 }
 
-/** One merged mesh, and its windows: what a parked vehicle costs is one or two draw calls. */
-export function parkedMesh(kind: VehicleKind, paint: number, lit = false, line: string | null = null): THREE.Mesh {
-  const l = look(kind, paint, lit, line), m = new THREE.Mesh(l.near, materials.vehicle);
+/** `coat` is the colour it was repainted in, if it was. One merged mesh, and its windows: what a parked vehicle costs is one or two draw calls. */
+export function parkedMesh(kind: VehicleKind, paint: number, lit = false, line: string | null = null, coat: number | null = null): THREE.Mesh {
+  const l = look(kind, paint, lit, line, coat), m = new THREE.Mesh(l.near, materials.vehicle);
   m.userData = { ...l };
   m.castShadow = m.receiveShadow = true;
   if (l.glass) {
@@ -629,7 +635,7 @@ export function parkedMesh(kind: VehicleKind, paint: number, lit = false, line: 
     g.name = 'glass';
     m.add(g);
   }
-  for (const o of fittings(kind, paint, line)) m.add(o);
+  for (const o of fittings(kind, paint, line, coat)) m.add(o);
   if (kind === 'bici' && lit) m.add(...moving());
   return m;
 }
@@ -710,9 +716,9 @@ export class Rig {
   private spec: VehicleSpec;
   private guest: THREE.Mesh | null = null;
 
-  constructor(private kind: VehicleKind, paint: number, line: string | null = null) {
+  constructor(private kind: VehicleKind, paint: number, line: string | null = null, coat: number | null = null) {
     this.spec = specOf(kind, paint);
-    const b = body(kind, paint, true, line, this.spec, 'driver');
+    const b = body(kind, paint, true, line, this.spec, 'driver', coat);
     if (kind === 'bici') b.solid.push(...cranks().map((g) => g.rotateZ(-0.65).translate(CRANK.x, CRANK.y, 0)));
     this.shell = mergeGeometries(b.solid.map(flat));
     const lamps = this.shell.attributes.aSurf;
@@ -721,7 +727,7 @@ export class Rig {
     m.castShadow = m.receiveShadow = true;
     this.tilt.add(m);
     if (b.glass.length) { const g = new THREE.Mesh(mergeGeometries(b.glass.map(flat)), materials.glass); g.name = 'glass'; this.tilt.add(g); }
-    for (const o of fittings(kind, paint, line)) this.tilt.add(o);
+    for (const o of fittings(kind, paint, line, coat)) this.tilt.add(o);
     this.group.add(this.tilt);
     for (const w of wheels(kind, this.spec)) {
       const spin = new THREE.Mesh(wheelGeometry(w), materials.vehicle), steer = new THREE.Group();

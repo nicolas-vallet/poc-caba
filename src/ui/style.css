@@ -36,11 +36,18 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .4em; margin-right:
 #cash { margin-top: 4px; color: var(--sun); }
 #health { position: absolute; left: 50px; bottom: 218px; width: 130px; }
 meter { height: 10px; }
-#choice, #bank { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
-#choice button, #bank button { min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
-#choice button:hover, #choice button:focus-visible, #bank button:hover, #bank button:focus-visible { background: #3c4753; }
-#bank { flex-wrap: wrap; width: min(780px, calc(100vw - 40px)); }
-#bank p { flex-basis: 100%; margin: 0; }
+#choice, #bank, #paint { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
+#choice button, #bank button, #paint button { min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
+#choice button:hover, #choice button:focus-visible, #bank button:hover, #bank button:focus-visible, #paint button:hover, #paint button:focus-visible { background: #3c4753; }
+#bank, #paint { flex-wrap: wrap; width: min(780px, calc(100vw - 40px)); }
+#bank p, #paint p { flex-basis: 100%; margin: 0; }
+/* At the top: the vehicle has to stay in sight. */
+#paint { top: 20px; bottom: auto; gap: 8px 12px; width: min(700px, calc(100vw - 40px)); }
+#paint button { padding: 8px 12px; }
+#paint p:empty { display: none; }
+#coats { display: flex; flex-wrap: wrap; gap: 8px; }
+#coats i { display: inline-block; width: 18px; height: 18px; margin: 0 6px; border: 2px solid #ffffff; border-radius: 50%; vertical-align: -4px; }
+#paint button:disabled { opacity: 0.4; cursor: default; }
 #hint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); padding: 8px 14px; background: #11161cd9; border-radius: 6px; }
 #hint:empty { display: none; }
 
