@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import type { Service } from '../map/types';
 import type { Progress } from '../save';
-import { NOTE, type Services } from '../services';
+import { coatPrice, NOTE, type Services } from '../services';
 import { pesos } from '../taxi/fare';
+import { alike, COATS } from '../vehicles/coats';
+import type { Vehicle } from '../vehicles/fleet';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const COLOUR = { garage: '#e08a1e', bank: '#2fa36b' };
@@ -73,6 +75,32 @@ export class ServiceView {
     act('bank-out', () => this.choose(2));
     act('bank-all', () => this.choose(3));
     act('bank-close', () => this.open(null));
+    COATS.forEach((c, i) => {
+      const b = document.createElement('button'), k = document.createElement('kbd'), dot = document.createElement('i');
+      k.textContent = String(i + 1);
+      dot.style.background = `#${c.hex.toString(16).padStart(6, '0')}`;
+      b.append(k, dot, c.name[0].toUpperCase() + c.name.slice(1));
+      b.addEventListener('click', () => { b.blur(); this.spray(i); });
+      $('paint-close').before(b);
+    });
+    act('paint-close', () => this.show(null));
+  }
+
+  /** Opens the colours of a workshop for this vehicle, or closes them. `helps`: the police is looking for the player. */
+  show(booth: { v: Vehicle; at: Service } | null, helps = false): void {
+    this.services.booth = booth;
+    if (!booth) return;
+    document.exitPointerLock?.();
+    COATS.forEach((_, i) => { ($('coats').children[i] as HTMLButtonElement).disabled = alike(booth.v, i); });
+    $('paint-note').textContent = `${helps ? 'Une autre couleur fera baisser l\'alerte d\'un niveau. ' : ''}${booth.v.damage.dents.length ? 'La peinture ne redresse pas la tôle : les bosses restent.' : ''}`;
+  }
+
+  /** Picks a colour, from 0. */
+  spray(coat: number): void {
+    const { booth } = this.services;
+    if (!booth || !COATS[coat]) return;
+    const no = this.services.paint(booth.v, booth.at, coat);
+    if (no) $('paint-note').textContent = no === 'poor' ? `Il faut ${pesos(coatPrice(booth.v))}.` : no === 'same' ? 'Il est déjà de cette couleur.' : 'Impossible de le peindre maintenant.';
   }
 
   open(at: Service | null): void {
@@ -98,10 +126,15 @@ export class ServiceView {
         if (s) o.position.set(s.x, height(s.x, s.z) + 0.03, s.z);
       });
     }
-    const at = this.services.counter;
+    const at = this.services.counter, { booth } = this.services;
+    const put = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
+    $('paint').hidden = !booth;
+    if (booth) {
+      put('paint-name', booth.at.name);
+      put('paint-sums', `Peinture ${pesos(coatPrice(booth.v))}. En poche ${pesos(this.purse.cash)}, sur le compte ${pesos(this.purse.bank)}`);
+    }
     $('bank').hidden = !at;
     if (!at) return;
-    const put = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
     put('bank-name', at.name);
     put('bank-sums', `En poche ${pesos(this.purse.cash)}, sur le compte ${pesos(this.purse.bank)}`);
   }

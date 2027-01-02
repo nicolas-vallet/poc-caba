@@ -1,17 +1,18 @@
 import { readFileSync } from 'node:fs';
+import type { BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
 import { RoadNetwork } from '../src/map/roads';
 import type { Service } from '../src/map/types';
 import { Progress } from '../src/save';
 import { bill, Services, WORK } from '../src/services';
-import { Vehicle } from '../src/vehicles/fleet';
-import { SPECS } from '../src/vehicles/specs';
+import { Fleet, Vehicle } from '../src/vehicles/fleet';
+import { SPECS, type VehicleKind } from '../src/vehicles/specs';
 
 const read = (f: string) => JSON.parse(readFileSync(`public/map/almagro/${f}`, 'utf8'));
 const list: Service[] = read('services.json'), net = new RoadNetwork(read('roads.json'));
 const shop: Service = { kind: 'garage', name: 'Taller', address: '', x: 0, z: 0 }, bank: Service = { kind: 'bank', name: 'Banco', address: '', x: 50, z: 0 };
 const purse = (cash: number, kept = 0) => { const p = new Progress(null); p.cash = cash; p.bank = kept; return p; };
-const wreck = () => { const v = new Vehicle('auto', 0, 2, 0, 0); v.damage.hit(SPECS.auto, 2, 0.5, -1, 0, 9); return v; };
+const wreck = () => { const v = new Vehicle('auto', 0, 2, 0, 0); for (let n = 0; n < 3; n++) v.damage.hit(SPECS.auto, 2, 0.5, -1, 0, 9); return v; };
 
 describe('the banks and workshops of Almagro', () => {
   it('stand on the street of their address: workshops at the kerb, banks on the pavement', () => {
@@ -75,5 +76,36 @@ describe('the bank', () => {
     expect(s.counter).toBe(bank);
     s.update(0.1, 58, 0);
     expect(s.counter).toBeNull();
+  });
+});
+
+describe('a new coat', () => {
+  const blue = 7, red = 3, work = (s: Services) => { for (let t = 0; t < WORK + 0.1; t += 0.05) s.update(0.05, 2, 0); };
+  it('is for every vehicle but taxis and buses', () => {
+    const s = new Services([shop], purse(1e6));
+    for (const kind of Object.keys(SPECS) as VehicleKind[]) {
+      const no = s.paint({ kind, paint: 0, coat: null, burnt: 0, speed: 0 } as Vehicle, shop, blue);
+      expect(no, kind).toBe(kind === 'taxi' || kind === 'colectivo' ? 'never' : null);
+    }
+  });
+  it('is paid once the work is done, and shows on the model without straightening it', () => {
+    const p = purse(20000), s = new Services([shop], p), city = { height: () => 0 }, fleet = new Fleet(city as never), v = fleet.add(wreck()), bent = v.damage.health;
+    const shade = () => { const c = (v.mesh.userData.near as BufferGeometry).attributes.color; let r = 0, b = 0; for (let i = 0; i < c.count; i++) { r += c.getX(i); b += c.getZ(i); } return b / r; };
+    const before = shade();
+    s.onPainted = (o, _, __, coat) => fleet.repaint(o, coat);
+    expect(s.paint(v, shop, blue)).toBeNull();
+    expect(p.cash).toBe(20000);
+    work(s);
+    expect([p.cash, v.coat, v.damage.health]).toEqual([2000, blue, bent]);
+    expect(shade()).toBeGreaterThan(before * 1.3);
+    expect(s.paint(v, shop, blue)).toBe('same');
+    expect(s.paint(v, shop, red)).toBe('poor');
+    fleet.repair(v);
+    expect([v.coat, shade() > before * 1.3]).toEqual([blue, true]);
+  });
+  it('waits for burnt metal to be repaired', () => {
+    const v = wreck(), s = new Services([shop], purse(1e6));
+    v.burnt = 0.1;
+    expect(s.paint(v, shop, blue)).toBe('burnt');
   });
 });

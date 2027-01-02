@@ -33,6 +33,8 @@ export class Law {
   /** Where the police looks, and the vehicle it looks for. */
   private place = { x: 0, z: 0 };
   private known: Vehicle | null = null;
+  /** A new coat helps once, until the police hears of something else. */
+  private disguised = false;
   private clock = 0;
   onReport: (c: Crime, level: Level) => void = () => {};
   onNotice: (c: Crime) => void = () => {};
@@ -74,6 +76,24 @@ export class Law {
     this.cooling = false;
     this.known = null;
   }
+
+  /**
+   * The vehicle has another colour: nobody looks for it any more, and those still on the phone tell of the old one.
+   * The alert goes down one level, once per alert. Returns whether it did.
+   */
+  disguise(v: Vehicle): boolean {
+    for (const c of this.crimes) if (c.vehicle === v) c.vehicle = null;
+    if (this.known === v) this.known = null;
+    if (!this.level || this.disguised) return false;
+    this.disguised = true;
+    this.cooled = 0;
+    this.level = (this.level - 1) as Level;
+    if (!this.level) { this.known = null; this.cooling = false; this.onCalm(); }
+    return true;
+  }
+
+  /** Would a new coat bring the alert down? */
+  get disguisable(): boolean { return this.level > 0 && !this.disguised; }
 
   private hangUp(w: Walker): void { if (w.task?.phone) this.people.release(w); }
 
@@ -125,6 +145,7 @@ export class Law {
     this.cooled = 0;
     this.place = { x: c.x, z: c.z };
     this.known = c.vehicle;
+    this.disguised = false;
     this.onReport(c, this.level);
   }
 }

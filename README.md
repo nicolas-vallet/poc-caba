@@ -20,12 +20,13 @@ npm run build    # site statique dans dist/
 | F | monter, descendre ; à un arrêt, prendre le colectivo ; à bord, demander l'arrêt |
 | 1, 2 | dans un taxi : conduire, ou être conduit (on choisit alors sa destination sur le plan) |
 | E | parler à quelqu'un qui a du travail, continuer un dialogue ; prendre un objet, et le garder enfoncé pour s'en servir ; au volant devant un garage, faire réparer ; à pied devant une banque, ouvrir le guichet |
+| N | au volant devant un garage : choisir une peinture (1 à 8) |
 | P | partie : journal des missions, sauvegarde, test de fluidité |
-| M | plan du quartier (un clic y téléporte ; en taxi, il change la destination) |
+| M | plan du quartier (un clic sur un endroit, puis 1 pour l'itinéraire GPS ou 2 pour s'y téléporter ; en taxi avec chauffeur, le clic change la destination) |
 | H | au volant : klaxon, tant que la touche est enfoncée ; les véhicules devant se pressent |
-| N | au volant : allumer ou éteindre les phares (ils s'allument seuls la nuit et sous la pluie) |
+| L | au volant : allumer ou éteindre les phares (ils s'allument seuls la nuit et sous la pluie) |
 | B | au volant d'une ambulance ou d'un camion de pompiers : gyrophare et sirène |
-| L | au volant d'un taxi : libre ou hors service |
+| R | au volant d'un taxi : libre ou hors service (confirmation demandée si un client est à bord) |
 | V | passer de la vue à la troisième personne à la première, à pied comme au volant, et retour |
 | T | avancer l'heure de 2 h |
 | C | changer le temps qu'il fait |
@@ -36,6 +37,12 @@ Véhicules : voiture, taxi porteño, vélo, moto, camion, colectivo, ambulance, 
 Rien ne se traverse : murs, arbres, mobilier, véhicules et passants résistent, et un choc violent cabosse la carrosserie, tord la direction, use le moteur et blesse. Un véhicule sous 15 % ne roule plus que difficilement, à 0 % son moteur est mort.
 
 Les véhicules sont **bien plus vifs que dans la réalité**, pour le plaisir de conduire : une voiture passe de 0 à 50 km/h en 2,2 s et s'arrête depuis 50 km/h en 7,4 m. Les réglages sont dans `src/vehicles/specs.ts` et en tête de `src/vehicles/physics.ts`. La nuit, les surfaces renvoient moins de lumière que le jour, pour que les phares n'éblouissent pas.
+
+Ils sont aussi **trois fois plus résistants** qu'un réglage réaliste (`TOUGH` dans `src/vehicles/damage.ts`) : état du moteur et direction faussée. Les bosses, elles, restent aussi visibles.
+
+**GPS** : l'itinéraire choisi sur le plan s'affiche en violet sur le plan et la mini-carte. Au volant il suit les sens de circulation, à pied il prend le plus court. Il reste affiché pendant une course ou une mission, à côté de leur propre trajet ; la téléportation, elle, est alors fermée.
+
+**Abandon** : quitter le service ou le taxi avec un client à bord, ou abandonner une mission depuis le menu, demande toujours une confirmation.
 
 Au klaxon, ceux qui précèdent accélèrent jusqu'à la limite (60 km/h en avenue, 40 en rue), se serrent et contournent ce qui bloque leur file s'il y a une autre voie. Ils ne grillent pas les feux et n'entrent pas dans un carrefour dont la sortie est pleine. Les autres conducteurs klaxonnent aussi, mais seulement derrière un véhicule arrêté sans raison, à deux au plus, et pas dans une file qui attend un feu. Les sons sont **calculés** par le jeu, sans enregistrement.
 
@@ -56,6 +63,7 @@ Le détail n'existe que pour le véhicule où l'on est : environ 240 000 triangl
 Les garages (clé orange) et les banques (`$` vert) sont sur le plan, sur la mini-carte et dans la rue, sous un rond de même couleur.
 
 - **Garage** : s'arrêter près du cercle orange, puis E. En deux secondes et demie, le véhicule redevient neuf : carrosserie, vitres, lampes, direction, moteur. Le prix suit les dégâts, jusqu'à 60.000 pesos pour une voiture, 35.000 pour une moto, 125.000 pour un colectivo. Il se paie en liquide, puis sur le compte en banque. Un véhicule en feu n'est pas accepté, et un moteur mort n'amène plus personne au garage.
+- **Peinture** : au même endroit, N ouvre le nuancier de huit couleurs. Tous les véhicules se repeignent, **sauf les taxis et les colectivos** ; une ambulance ou un camion de pompiers y perd ses inscriptions. Il en coûte 18.000 pesos pour une voiture, 9.000 pour une moto, 3.000 pour un vélo, 35.000 pour un camion. Les bosses restent, et une tôle brûlée se répare d'abord. Si la police vous cherche, l'alerte baisse aussitôt d'un niveau (une seule fois, jusqu'au prochain signalement) et elle ne reconnaît plus le véhicule : le reste s'oublie deux fois et demie plus vite. Prix et effet **inventés**.
 - **Banque** : à pied devant la porte, E ouvre le guichet : tout déposer, retirer 50.000 pesos, tout retirer. Après un accident mortel, **l'argent en poche est perdu, celui de la banque reste**.
 
 ## Hôpitaux et ambulances

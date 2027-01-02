@@ -67,4 +67,33 @@ describe('the alert', () => {
     a.run(45);
     expect(a.law.level).toBe(0);
   });
+
+  it('goes down one level with a new coat, once, until something else is told', () => {
+    const s = street([{ d: 15 }, { d: 18 }]), car = new Vehicle('auto', 0, 0, 300, 0);
+    let calm = 0;
+    s.law.onCalm = () => calm++;
+    expect(s.law.disguise(car)).toBe(false);
+    s.law.commit('death', 0, 300, car);
+    s.run(12);
+    expect([s.law.level, s.law.disguise(car), s.law.level, s.law.disguise(car), s.law.level]).toEqual([2, true, 1, false, 1]);
+    // Nobody knows the car any more: what is left is forgotten at the pace of a fresh one.
+    Object.assign(s.me, { x: 300, vehicle: car });
+    s.run(18);
+    expect([s.law.level, calm]).toEqual([0, 1]);
+    s.law.commit('hurt', 0, 300, car);
+    s.run(12);
+    expect([s.law.level, s.law.disguise(car), s.law.level, calm]).toEqual([1, true, 0, 2]);
+  });
+
+  it('still rises when a witness was on the phone, but the police looks for the old colour', () => {
+    const s = street([{ d: 15 }]), car = new Vehicle('auto', 0, 0, 300, 0);
+    s.law.commit('hurt', 0, 300, car);
+    s.run(3);
+    s.law.disguise(car);
+    s.run(8);
+    expect(s.law.level).toBe(1);
+    Object.assign(s.me, { x: 300, vehicle: car });
+    s.run(18);
+    expect(s.law.level).toBe(0);
+  });
 });

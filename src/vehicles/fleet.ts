@@ -5,6 +5,7 @@ import type { City } from '../world/city';
 import { clearOfCrossings } from '../world/tileMesh';
 import { liveryOf, slots } from './ambulances';
 import { flash, type Look, paintCount, parkedMesh, Rig, specOf } from './models';
+import { COATS } from './coats';
 import { char, Damage, crumple, type Dent } from './damage';
 import { type Air, CALM, collideWalls, type Contact, type Controls, forward, gyration, resolve, type Solid, stepVehicle, touch, touchCircle, type VehicleState } from './physics';
 import { SPECS, URGENT, type VehicleKind } from './specs';
@@ -17,6 +18,8 @@ const PARKED: Controls = { throttle: 0, steer: 0, handbrake: true };
 /** Two-wheelers without their rider, kg. */
 const EMPTY: Partial<Record<VehicleKind, number>> = { bici: 15, moto: 140 };
 let serial = 0;
+/** Colour it was repainted in, if it was. */
+const hue = (v: Vehicle): number | null => (v.coat === null ? null : COATS[v.coat].hex);
 /** Windows go first, then the lettering and the lamps on the roof. */
 const strip = (o: THREE.Object3D, level: number): THREE.Object3D[] => {
   const res: THREE.Object3D[] = [];
@@ -41,6 +44,8 @@ export class Vehicle implements VehicleState, Solid {
   /** How far it has burnt, 0 … 1, and how much it has sunk on its rims. */
   burnt = 0;
   sunk = 0;
+  /** Which of COATS a workshop gave it, or null as it left the factory. */
+  coat: number | null = null;
   /** Metres driven by the player. */
   ran = 0;
   /** Set while the computer drives. */
@@ -268,7 +273,7 @@ export class Fleet {
 
   private remesh(v: Vehicle): void {
     const old = v.mesh;
-    v.mesh = parkedMesh(v.kind, v.paint, v.lit, v.line);
+    v.mesh = parkedMesh(v.kind, v.paint, v.lit, v.line, hue(v));
     v.mesh.visible = old.visible;
     this.group.remove(old);
     this.group.add(v.mesh);
@@ -288,11 +293,22 @@ export class Fleet {
   repair(v: Vehicle): void {
     v.damage.mend();
     v.burnt = v.sunk = 0;
+    this.rebuild(v);
+  }
+
+  /** A new colour; the dents stay. As for a repair, whoever sat there has to get back in. */
+  repaint(v: Vehicle, coat: number): void {
+    v.coat = coat;
+    this.rebuild(v);
+    if (v.damage.dents.length) this.wound(v, v.damage.dents);
+  }
+
+  private rebuild(v: Vehicle): void {
     this.remesh(v);
     if (v.rig) {
       this.group.remove(v.rig.group);
       v.rig.dispose();
-      v.rig = new Rig(v.kind, v.paint, v.line);
+      v.rig = new Rig(v.kind, v.paint, v.line, hue(v));
       this.group.add(v.rig.group);
     }
     v.place(this.city.height(v.x, v.z));
@@ -375,7 +391,7 @@ export class Fleet {
   enter(v: Vehicle): Rig {
     if (v.fallen) this.city.props.raise(v);
     v.driver = null;
-    v.rig = new Rig(v.kind, v.paint, v.line);
+    v.rig = new Rig(v.kind, v.paint, v.line, hue(v));
     v.rig.crumple(v.damage.dents);
     this.driven = v;
     this.group.add(v.rig.group);

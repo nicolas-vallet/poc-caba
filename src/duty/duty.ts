@@ -39,7 +39,6 @@ export class Duty {
   private wait = 0;
   private look = 0;
   private check = 0;
-  private asked = 0;
   private last: string | null = null;
   private figures: Partial<Record<Role, Figure>> = {};
   private parked = new Map<Post, Vehicle>();
@@ -89,13 +88,12 @@ export class Duty {
     this.onSay(`Service de ${NAMES[role]} : montez dans ${{ bombero: 'un camion de pompiers', medico: 'une ambulance', policia: 'une voiture de patrouille' }[role]} et attendez un appel. J pour finir`, 6000);
   }
 
-  /** The key that starts and ends the service. In the middle of a call it has to be pressed twice. */
-  toggle(me: Me, now: number): void {
+  /** The key that starts and ends the service. Whoever calls this asks first when a call is under way. */
+  toggle(me: Me): void {
     const role = Duty.of(me.driving ? me.vehicle : null);
-    if (!this.role || (role && role !== this.role && !this.job)) {
-      if (role) this.start(role); else this.onSay('Il faut une ambulance, un camion de pompiers ou une voiture de patrouille, ou l\'entrée d\'une caserne, d\'une guardia ou d\'une comisaría', 5000);
-    } else if (this.job && now > this.asked) { this.asked = now + 4000; this.onSay('Une intervention est en cours : J encore pour l\'abandonner et finir le service', 4000); }
-    else { this.stop(); this.onSay('Fin du service', 3000); }
+    if (this.role && (!role || role === this.role || this.job)) { this.stop(); this.onSay('Fin du service', 3000); }
+    else if (role) this.start(role);
+    else this.onSay('Il faut une ambulance, un camion de pompiers ou une voiture de patrouille, ou l\'entrée d\'une caserne, d\'une guardia ou d\'une comisaría', 5000);
   }
 
   /** Ends the service, and the call with it. */
