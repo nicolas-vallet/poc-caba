@@ -26,7 +26,7 @@
   "steps": [
     { "type": "board", "vehicle": "camion", "text": "Montez dans le camion de Beto", "save": true },
     {
-      "type": "drive", "vehicle": "camion", "to": "deposito", "radius": 6, "limit": 480,
+      "type": "drive", "vehicle": "camion", "to": "deposito", "radius": 6, "limit": 360,
       "text": "Livrez le camion à Mirta, derrière l'Abasto",
       "calls": [
         { "left": 2600, "line": { "who": "beto", "es": "Despacito con los pozos, Lautaro. Lo que se rompe lo pagás vos.", "fr": "Doucement sur les nids-de-poule, Lautaro. Ce qui casse, c'est toi qui le paies." } },

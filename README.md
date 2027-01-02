@@ -77,7 +77,7 @@ La qualité d'image commence à « haute » et baisse d'elle-même si la machine
 
 Les gens qui ont du travail sont des ronds rouges à lettre sur les cartes. On leur parle avec E, on accepte ou on refuse. Ils parlent l'espagnol de Buenos Aires, sous-titré en français. Pendant une mission, le plan ne téléporte plus, l'heure et le temps ne se changent plus à la main, et aucun incendie ne se déclare au hasard. Après un échec, on recommence au dernier point de reprise.
 
-**La entrega** : Beto, rue Yapeyú, confie un camion à livrer à Mirta derrière l'Abasto, en moins de 8 minutes. Chaque choc abîme la marchandise et réduit la paie, de 180.000 à 72.000 pesos. Refaire la mission rapporte moitié moins. Les lieux sont réels ; les personnages, l'histoire, la paie et la durée sont **inventés**.
+**La entrega** : Beto, rue Yapeyú, confie un camion à livrer à Mirta derrière l'Abasto, en moins de 6 minutes. Chaque choc abîme la marchandise et réduit la paie, de 180.000 à 72.000 pesos. Refaire la mission rapporte moitié moins. Les lieux sont réels ; les personnages, l'histoire, la paie et la durée sont **inventés**.
 
 Une mission est un fichier de `src/missions/files/` : des lieux désignés par une rue, un coin et une distance, des personnages, des véhicules et des étapes (`board` monter, `drive` conduire, `talk` parler). Le format est décrit dans `src/missions/script.ts`. `npm test` vérifie que chaque nom existe, que chaque lieu est sur la carte et qu'un camion peut s'y rendre. Une nouvelle mission s'ajoute à la liste dans `src/main.ts`.
 

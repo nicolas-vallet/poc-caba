@@ -14,7 +14,7 @@ export interface Settings { ratio: number; effects: boolean; occlusion: boolean;
 export const SETTINGS: Record<Quality, Settings> = {
   basse: { ratio: 1, effects: false, occlusion: false, mirror: false, shadow: 1024, detail: 5, cars: 22, people: 40, bikes: 7 },
   moyenne: { ratio: 1.25, effects: true, occlusion: false, mirror: true, shadow: 2048, detail: 50, cars: 40, people: 90, bikes: 12 },
-  haute: { ratio: 2, effects: true, occlusion: true, mirror: true, shadow: 4096, detail: 90, cars: 56, people: 160, bikes: 18 },
+  haute: { ratio: 1.5, effects: true, occlusion: true, mirror: true, shadow: 4096, detail: 90, cars: 56, people: 160, bikes: 18 },
 };
 
 /** Darkens creases and the foot of things from the depth of the picture, and mirrors the street in wet ground. */

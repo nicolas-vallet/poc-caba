@@ -106,7 +106,7 @@ describe('La entrega', () => {
       ['Le véhicule est détruit', (_, v) => { v.damage.health = 0.1; }],
       ['Vous avez abandonné le véhicule', (g) => Object.assign(g.me, { x: g.me.x + 200, vehicle: null, driving: false })],
       ['Vous avez perdu connaissance', (g) => { g.me.up = false; }],
-      ['Trop tard : plus personne ne vous attend', (g) => g.run(481)],
+      ['Trop tard : plus personne ne vous attend', (g) => g.run(361)],
     ];
     for (const [reason, spoil] of ways) {
       const g = play();
