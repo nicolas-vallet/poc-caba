@@ -8,6 +8,7 @@ import { reach } from './fire/fuels';
 import { Soot } from './fire/soot';
 import { FireSound } from './fire/sound';
 import { Input } from './input';
+import cola from './missions/files/la-cola.json';
 import entrega from './missions/files/la-entrega.json';
 import { type Me, Missions } from './missions/missions';
 import type { Mission } from './missions/script';
@@ -110,18 +111,22 @@ async function start(): Promise<void> {
     flames.density = q.effects ? 1 : 0.6;
   };
   const saved = new Progress();
-  const missions: Missions = new Missions([entrega as Mission], graph, saved, {
+  const missions: Missions = new Missions([entrega as Mission, cola as Mission], graph, saved, {
     spawn: (kind, paint, at) => fleet.add(new Vehicle(kind, paint, at.x, at.z, at.angle)),
     free: (at, length) => [-0.5, 0, 0.5].every((k) => {
       const x = at.x + Math.cos(at.angle) * length * k, z = at.z + Math.sin(at.angle) * length * k;
       return !city.collision.push(x, z, 1) && Math.hypot(player.x - x, player.z - z) > 1.8 && [...fleet.all].every((v) => v.distance(x, z) > 1.5);
     }),
     release: (v, gone) => {
+      if (v.driver) { traffic.forget(v, gone); if (!gone) return; }
+      traffic.watched.delete(v);
       if (!gone || fires.burning(v)) return fleet.settle(v);
       if (v === riding) leave();
       fleet.remove(v);
     },
     has: (v) => fleet.all.has(v),
+    send: (v, to) => traffic.depart(v, to.x, to.z),
+    vehicles: () => fleet.all,
     post: (at, woman, tint) => people.post(at.x, at.z, at.angle, woman, tint),
     around: (w) => people.has(w),
     dismiss: (w) => people.dismiss(w),
@@ -509,7 +514,7 @@ async function start(): Promise<void> {
           const bus2 = openBus(), v = bus2 ?? fleet.nearest(player.x, player.z, 2.4);
           if (bus2) board(bus2);
           else if (offer) { traffic.free(offer); propose(null); }
-          else if (v?.kind === 'taxi' && v.damage.health > 0.15) propose(v);
+          else if (v?.kind === 'taxi' && !missions.busy && v.damage.health > 0.15) propose(v);
           else if (v) enter(v);
         } else if (seat) {
           const bus2 = seat.vehicle.driver?.bus;

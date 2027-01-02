@@ -79,7 +79,9 @@ Les gens qui ont du travail sont des ronds rouges à lettre sur les cartes. On l
 
 **La entrega** : Beto, rue Yapeyú, confie un camion à livrer à Mirta derrière l'Abasto, en moins de 6 minutes. Chaque choc abîme la marchandise et réduit la paie, de 180.000 à 72.000 pesos. Refaire la mission rapporte moitié moins. Les lieux sont réels ; les personnages, l'histoire, la paie et la durée sont **inventés**.
 
-Une mission est un fichier de `src/missions/files/` : des lieux désignés par une rue, un coin et une distance, des personnages, des véhicules et des étapes (`board` monter, `drive` conduire, `talk` parler). Le format est décrit dans `src/missions/script.ts`. `npm test` vérifie que chaque nom existe, que chaque lieu est sur la carte et qu'un camion peut s'y rendre. Une nouvelle mission s'ajoute à la liste dans `src/main.ts`.
+**La cola** : Tito, rue Potosí, derrière l'Hospital Italiano, prête un taxi pour suivre le pick-up bordeaux de Quique jusqu'à Boedo et Independencia, environ 5 à 7 minutes. À moins de 20 m, sa méfiance monte, moins vite dans une file à l'arrêt ou derrière une autre voiture ; un choc la fait bondir. Au-delà de 130 m pendant 15 secondes, il est perdu. Il grille les feux quand la voie est libre. À l'arrivée, on s'arrête entre 20 et 60 m et on observe. Paie : 150.000 pesos. Personnages, histoire, paie et trajet **inventés**, lieux réels.
+
+Une mission est un fichier de `src/missions/files/` : des lieux désignés par une rue, un coin et une distance, des personnages, des véhicules et des étapes (`board` monter, `drive` conduire, `tail` suivre sans se faire voir, `talk` parler, `phone` téléphoner). Le format est décrit dans `src/missions/script.ts`. `npm test` vérifie que chaque nom existe, que chaque lieu est sur la carte et qu'un camion peut s'y rendre. Une nouvelle mission s'ajoute à la liste dans `src/main.ts`.
 
 La caisse, commune au taxi et aux missions, et les missions réussies sont gardées dans le navigateur. La touche P permet de les copier, de les télécharger et de les reprendre ailleurs.
 

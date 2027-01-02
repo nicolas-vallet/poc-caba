@@ -45,6 +45,7 @@ function play(store = memory()) {
     post: (at, woman, tint) => people.post(at.x, at.z, at.angle, woman, tint),
     around: (w) => people.has(w), dismiss: (w) => people.dismiss(w),
     put: (at) => Object.assign(me, { x: at.x, z: at.z, vehicle: null, driving: false }),
+    send: () => false, vehicles: () => fleet,
     say: (t) => said.push(t),
   });
   const run = (seconds: number) => { for (let i = 0; i < seconds / DT; i++) missions.update(DT, me); };

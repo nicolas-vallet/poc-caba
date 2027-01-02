@@ -33,7 +33,7 @@ export class MissionView {
     this.arrow.visible = !!over;
     if (over) {
       const s = m.current;
-      this.arrow.position.set(over.x, (s && s.type !== 'talk' ? 4.1 : 2.4) + Math.sin(this.clock * 4) * 0.08, over.z);
+      this.arrow.position.set(over.x, (s?.type === 'tail' ? 3 : s && s.type !== 'talk' ? 4.1 : 2.4) + Math.sin(this.clock * 4) * 0.08, over.z);
       this.arrow.rotation.y = this.clock * 2;
     }
     this.ring.visible = this.shaft.visible = !!g?.r;
@@ -41,7 +41,7 @@ export class MissionView {
     const line = m.speech;
     $('speech').hidden = !line;
     if (line) {
-      put('speaker', m.call === line ? `${m.name(line.who)}, au téléphone` : m.name(line.who));
+      put('speaker', m.phone && line.who !== 'yo' ? `${m.name(line.who)}, au téléphone` : m.name(line.who));
       put('es', line.es);
       put('fr', line.fr);
       $('yes').hidden = $('no').hidden = !m.asks;
@@ -61,9 +61,11 @@ export class MissionView {
     put('order-now', m.order);
     const t = m.time === null ? '' : `${Math.floor(Math.max(0, m.time) / 60)}:${String(Math.floor(Math.max(0, m.time) % 60)).padStart(2, '0')}`;
     const d = g ? distance(m.aboard && m.guide.left > 30 ? m.guide.left : Math.hypot(g.x - x, g.z - z)) : '';
-    put('left', [d, t && `${t} restantes`].filter(Boolean).join(', '));
-    $('left').className = m.time !== null && m.time < 60 ? 'short' : '';
+    put('left', m.away !== null ? `Trop loin : ${Math.ceil(m.away)} s` : [d, t && `${t} restantes`].filter(Boolean).join(', '));
+    $('left').className = m.away !== null || (m.time !== null && m.time < 60) ? 'short' : '';
     $('load').hidden = !a.cargo;
+    $('notice').hidden = s.type !== 'tail';
+    ($('doubt') as HTMLMeterElement).value = m.doubt;
     ($('cargo') as HTMLMeterElement).value = m.cargo;
   }
 

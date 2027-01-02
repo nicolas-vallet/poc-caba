@@ -52,6 +52,10 @@ export interface Driver {
   nudge: number;
   /** Seconds before it may change lanes again. */
   settled: number;
+  /** Goes through red lights once the crossing is clear. */
+  bold?: boolean;
+  /** The street whose light it has decided to ignore. */
+  dash?: Edge;
 }
 
 /** A driver who has just set off. */
@@ -100,6 +104,8 @@ export class Traffic {
   buses = 9;
   /** The vehicle that carries the player: never taken off the streets. */
   keep: Vehicle | null = null;
+  /** Vehicles that somebody follows: never taken off the streets either, whatever the distance. */
+  readonly watched = new Set<Vehicle>();
   /** 1 on a dry road, less in the rain: slower, and further apart. */
   pace = 1;
   private beams: THREE.InstancedMesh;
@@ -230,13 +236,30 @@ export class Traffic {
     return true;
   }
 
+  /** A hurried driver, who respects the speed limits better than the lights, takes this vehicle to a place, in view of somebody who follows. False when there is no way. */
+  depart(v: Vehicle, x: number, z: number): boolean {
+    if (!this.hire(v, x, z)) return false;
+    Object.assign(v.driver!, { temper: 1.25, bold: true });
+    this.watched.add(v);
+    return true;
+  }
+
+  /** Nobody follows it any more; `gone` when it leaves the streets for good. */
+  forget(v: Vehicle, gone: boolean): void {
+    this.watched.delete(v);
+    if (!gone) return this.free(v);
+    v.driver = null;
+    const i = this.cars.indexOf(v);
+    if (i >= 0) this.cars.splice(i, 1);
+  }
+
   /** The passenger leaves: the vehicle goes back to its business. */
   free(v: Vehicle): void {
     const d = v.driver;
     if (!d) return;
     d.hold = false;
     if (d.bus) return;
-    Object.assign(d, { plan: null, goal: null, arrived: false });
+    Object.assign(d, { plan: null, goal: null, arrived: false, bold: false });
     d.next = this.choose(d.edge);
     d.nextLane = d.next ? laneOffset(d.next, false, this.random()) : 0;
   }
@@ -333,7 +356,7 @@ export class Traffic {
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const v = this.cars[i];
       if (!v.driver) this.cars.splice(i, 1); // taken by the player
-      else if (v === this.keep) continue;
+      else if (v === this.keep || this.watched.has(v)) continue;
       else if (Math.hypot(v.x - x, v.z - z) > DROP || v.driver.waited > 45 && (v.driver.goal === null || v.kind === 'ambulancia') && !v.driver.hold && !(this.closed.size && Math.hypot(v.x - x, v.z - z) < 90)) { this.retire(v); this.cars.splice(i, 1); }
     }
     const solid = [...this.fleet.all].filter((v) => Math.hypot(v.x - x, v.z - z) < DROP + 20);
@@ -423,8 +446,9 @@ export class Traffic {
         if (!hold) this.owner.set(d.edge.to, { v, until: this.clock + 2.6 });
       }
     }
-    if (hold && v.siren) {
-      // A siren goes through the red light, slowly, once nobody crosses.
+    if (d.bold && hold && !full && d.waited > 1.5) d.dash = d.edge;
+    if (hold && (v.siren || (d.dash === d.edge && !full))) {
+      // A siren goes through the red light, slowly, once nobody crosses; so does a driver without patience.
       hold = solid.some((o) => o !== v && Math.hypot(o.vx, o.vz) > 1.5 && Math.abs(Math.cos(o.heading - v.heading)) < 0.7 && Math.hypot(o.x - node.x, o.z - node.z) < node.half + 9);
       want = Math.min(want, 4.5);
     }

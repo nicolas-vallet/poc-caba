@@ -41,8 +41,8 @@ meter { height: 10px; }
 #mission strong { font-size: 18px; }
 #left { margin-top: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #left.short { color: #ff7a66; }
-#load { margin-top: 6px; font-size: 14px; }
-#cargo { display: block; width: 100%; margin-top: 2px; }
+#load, #notice { margin-top: 6px; font-size: 14px; }
+#cargo, #doubt { display: block; width: 100%; margin-top: 2px; }
 #speech, #failed { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); width: min(620px, calc(100vw - 40px)); padding: 14px 20px 16px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
 #speaker { color: var(--sun); }
 #speech p, #failed p { margin: 4px 0 8px; }
