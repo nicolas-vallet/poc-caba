@@ -515,6 +515,25 @@ export const materials = {
       transformed += normal * aSurf.y * (0.06 + uWind.z * 0.02) * sin(uWind.w * 5.0 - abs(aSurf.y) * 5.0 + modelMatrix[3].x);`,
     body: 'pRough = vSurf.x; pGlow = diffuseColor.rgb * uNight * vSurf.z;',
   }),
+  /** The same pictures on things that turn or swing. A negative light blinks. */
+  moving: patch(std({ vertexColors: true, side: THREE.DoubleSide }), {
+    key: 'moving', wet: 0.5, head: 'varying vec3 vSurf;',
+    vertexHead: `${SURF_VERTEX.vertexHead} attribute vec3 aPivot; attribute vec4 aAxis; attribute vec4 aMove;`,
+    vertex: `vSurf = aSurf;
+      transformed += normal * aSurf.y * (0.06 + uWind.z * 0.02) * sin(uWind.w * 5.0 - abs(aSurf.y) * 5.0 + aMove.z);
+      if (aMove.y != 0.0) {
+        float turn = aMove.x == 0.0 ? mod(aMove.y * uTime, 6.2831853)
+          : aMove.x * mix(1.0, 0.2 + uWind.z * 0.12, aMove.w) * sin(aMove.y * mix(uTime, uWind.w, aMove.w) + aMove.z);
+        float c = cos(turn), s = sin(turn); vec3 k = aAxis.xyz, v = transformed - aPivot;
+        transformed = aPivot + v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+        objectNormal = objectNormal * c + cross(k, objectNormal) * s + k * dot(k, objectNormal) * (1.0 - c);
+        #ifndef FLAT_SHADED
+          vNormal = normalize(normalMatrix * objectNormal);
+        #endif
+        transformed.y += aAxis.w * sin(uTime * 1.7 + aAxis.w * 2400.0);
+      }`,
+    body: 'pRough = vSurf.x; pGlow = diffuseColor.rgb * (vSurf.z < 0.0 ? -vSurf.z * (0.15 + uNight) * step(0.5, fract(uTime * 0.9)) : uNight * vSurf.z);',
+  }),
   /** Same, without weathering and with two visible faces. */
   vehicle: patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide, clearcoat: 1, clearcoatRoughness: 0.05 }), {
     key: 'vehicle', clean: true, ...SURF_VERTEX, head: 'varying vec3 vSurf;',
@@ -569,6 +588,24 @@ export const materials = {
   }),
   grassBlades: patch(std({ side: THREE.DoubleSide, alphaTest: 0.35, roughness: 0.8 }), {
     key: 'blades', vertex: WIND.replace('0.02', '0.12'),
+  }),
+  /** Birds and dogs: see life.ts. aLimb: part (1 wing, 2 leg, 3 tail, 4 head), side, and where it turns, x and y. aLive: phase, effort, 1 in flight. */
+  animals: patch(std({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 }), {
+    key: 'animals', clean: true,
+    vertexHead: `attribute vec4 aLimb; attribute vec3 aLive; mat2 roll(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }`,
+    vertex: `{
+      vec2 root = aLimb.zw;
+      if (aLimb.x > 3.5) { transformed.x += 0.018 * sin(aLive.x * 2.0) * aLive.y; transformed.xy = roll(-1.25 * max(0.0, -aLive.z)) * (transformed.xy - root) + root; }
+      else if (aLimb.x > 2.5) transformed.z += (root.x - transformed.x) * 0.8 * sin(uTime * 11.0 + aLive.x * 0.3) * (0.25 + 0.5 * aLive.y);
+      else if (aLimb.x > 1.5) transformed.xy = roll(0.62 * aLive.y * sin(aLive.x + aLimb.y * 3.14159)) * (transformed.xy - root) + root;
+      else if (aLimb.x > 0.5) {
+        // Folded along the body on the ground, beating in the air.
+        float out_ = abs(transformed.z), open = max(0.0, aLive.z);
+        transformed.z = aLimb.y * mix(0.045, out_, open);
+        transformed.y += open * out_ * 1.1 * sin(aLive.x + 0.9 * out_ * 4.0) - (1.0 - open) * 0.01;
+        transformed.x -= (1.0 - open) * out_ * 0.35;
+      }
+    }`,
   }),
   /** Walking people: see people.ts. */
   people: patch(std({ vertexColors: true, roughness: 0.8 }), {

@@ -6,7 +6,8 @@ import type { MapIndex, TileData } from '../src/map/types';
 import { along, StreetGraph } from '../src/vehicles/graph';
 import { laneOffset } from '../src/vehicles/lanes';
 import { CollisionWorld } from '../src/world/collision';
-import { Kit, placeDecor, railings } from '../src/world/decor';
+import { placeDecor, railings } from '../src/world/decor';
+import { Kit } from '../src/world/kit';
 
 const dir = 'public/map/almagro';
 const read = (f: string) => JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'));
@@ -23,9 +24,9 @@ beforeAll(() => {
   Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => ctx }) } });
   for (const { i, j, d } of tiles) {
     const ox = i * index.tile, oz = j * index.tile, kit = new Kit();
-    placeDecor(d, 0.15, kit, kit, (x, z, r) => world.addPost('', ox + x, oz + z, r));
-    railings(d, 0.15, kit.solid, (ax, az, bx, bz) => world.addWall('', ox + ax, oz + az, ox + bx, oz + bz, 1.6));
-    for (const a of [kit.solid, kit.art]) {
+    placeDecor(d, 0.15, kit, () => kit, (x, z, r) => world.addPost('', ox + x, oz + z, r));
+    railings(d, 0.15, () => kit, (ax, az, bx, bz) => world.addWall('', ox + ax, oz + az, ox + bx, oz + bz, 1.6));
+    for (const a of [kit.solid, kit.art, kit.moving]) {
       expect(a.pos.every(Number.isFinite)).toBe(true);
       expect(a.surf.length).toBe(a.pos.length);
       expect(a.col.length).toBe(a.pos.length);
@@ -42,15 +43,15 @@ describe('scenery', () => {
   });
 
   it('says what is invented', () => {
-    for (const k of ['table', 'post', 'mural', 'bollard', 'cabinet', 'basket', 'swing', 'blade']) expect(items.filter((v) => v.kind === k).every((v) => v.syn === 1), k).toBe(true);
+    for (const k of ['table', 'post', 'mural', 'bollard', 'cabinet', 'basket', 'swing', 'blade', 'skip', 'scaffold', 'mailbox', 'works', 'bags', 'cart', 'shrine', 'neon']) expect(items.filter((v) => v.kind === k).every((v) => v.syn === 1), k).toBe(true);
     for (const k of ['ramp', 'drain', 'bell', 'subte', 'taxi', 'poster']) expect(items.filter((v) => v.kind === k && !v.syn).length, k).toBeGreaterThan(3);
   });
 
   it('puts nothing inside a building, and only containers on the carriageway', () => {
     for (const v of items) {
-      if (['blade', 'cross', 'mural', 'hospital', 'ward', 'helipad'].includes(v.kind)) continue;
+      if (['blade', 'cross', 'mural', 'hospital', 'ward', 'helipad', 'barber', 'neon', 'bulbs', 'scaffold', 'shrine'].includes(v.kind)) continue;
       expect(v.d.b?.some((b) => inPoly(b.p, v.v[0], v.v[1])) ?? false, `${v.kind} ${v.x} ${v.z}`).toBe(false);
-      if (!['bell', 'dump', 'ramp', 'drain', 'bay'].includes(v.kind)) expect(v.d.r?.some((p) => inPoly(p, v.v[0], v.v[1])) ?? false, `${v.kind} ${v.x} ${v.z}`).toBe(false);
+      if (!['bell', 'dump', 'skip', 'ramp', 'drain', 'bay'].includes(v.kind)) expect(v.d.r?.some((p) => inPoly(p, v.v[0], v.v[1])) ?? false, `${v.kind} ${v.x} ${v.z}`).toBe(false);
     }
   });
 

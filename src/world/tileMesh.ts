@@ -3,8 +3,9 @@ import { hash2, inPoly } from '../map/geo';
 import { bikeSide, bikeWidth, type Road, type RoadNetwork, walkLine } from '../map/roads';
 import type { FurnitureKind, TileData } from '../map/types';
 import type { CollisionWorld } from './collision';
-import { cycleLanes, dressBuildings, Kit, placeDecor, type Put, railings, treePits } from './decor';
+import { cycleLanes, dressBuildings, groundDetails, placeDecor, type Put, railings, treePits } from './decor';
 import { MeshBuilder } from './geometry';
+import { Kit } from './kit';
 import type { Piece as Cut, Props } from './props';
 import { STUFF } from './stuff';
 import { type Lamp, lampsOf } from './lamps';
@@ -13,8 +14,10 @@ import { signalGroup } from './sky';
 import { buildGrass, buildTrees } from './trees';
 
 export const KERB = 0.15;
+/** Squares along the side of a tile. */
+const PARTS = 5;
 /** Scenery that leaves room for a lamp post. */
-const OVERHEAD = new Set(['hospital', 'ward', 'bay', 'helipad', 'blade', 'mural', 'cross', 'ramp', 'drain', 'pitch']);
+const OVERHEAD = new Set(['hospital', 'ward', 'bay', 'helipad', 'blade', 'mural', 'cross', 'ramp', 'drain', 'pitch', 'barber', 'neon', 'bulbs', 'shrine']);
 
 const WALLS = [0xe3d8c2, 0xd9cbb0, 0xece6d8, 0xcfc7ba, 0xc9b79a, 0xdcc9a8, 0xb9b4ab, 0xe8dcc8,
   0xb5694c, 0xd8b98e, 0xc98f74, 0xd5d9d0, 0xa9b3a4, 0xe6d3b8, 0xbfae98, 0xa8a29a];
@@ -31,8 +34,8 @@ function balcony(bars: boolean): THREE.BufferGeometry {
     b.mat(0.5, 0.5);
     b.box(0, 0, 0, 0, 0.96, 0.86, 1, 0.045, 0.045, 0xffffff);
     b.box(0, 0, 0, 0, 0.06, 0.86, 1, 0.025, 0.025, 0xffffff);
-    for (const x of [-0.49, 0.49]) { b.box(0, 0, 0, x, 0.96, 0.42, 0.02, 0.045, 0.9, 0xffffff); for (let i = 0; i < 5; i++) b.box(0, 0, 0, x, 0, 0.1 + i * 0.17, 0.008, 0.96, 0.016, 0xffffff); }
-    for (let i = 0; i <= 16; i++) b.box(0, 0, 0, -0.49 + (i * 0.98) / 16, 0, 0.86, 0.008, 0.96, 0.016, 0xffffff);
+    for (const x of [-0.49, 0.49]) { b.box(0, 0, 0, x, 0.96, 0.42, 0.02, 0.045, 0.9, 0xffffff); for (let i = 0; i < 4; i++) b.box(0, 0, 0, x, 0, 0.12 + i * 0.21, 0.008, 0.96, 0.016, 0xffffff); }
+    for (let i = 0; i <= 12; i++) b.box(0, 0, 0, -0.49 + (i * 0.98) / 12, 0, 0.86, 0.008, 0.96, 0.016, 0xffffff);
   } else {
     b.box(0, 0, 0, 0, 0, 0.84, 1, 0.88, 0.1, 0xffffff);
     for (const x of [-0.475, 0.475]) b.box(0, 0, 0, x, 0, 0.42, 0.05, 0.88, 0.84, 0xffffff);
@@ -391,8 +394,14 @@ function lawn(d: TileData): number[] {
   return res;
 }
 
+/** Scenery of one square, and the middle of that square. */
+export interface Small { object: THREE.Object3D; x: number; z: number }
+
 export interface TileMesh {
   group: THREE.Group;
+  /** Drawn only around the player, square by square; half the side of a square. */
+  small: Small[];
+  reach: number;
   /** Shown only close to the player, and what stands in for them further away. */
   near: THREE.Object3D[];
   far: THREE.Object3D[];
@@ -447,11 +456,18 @@ export function buildTile(
       for (let t = -l / 2 + 0.3; t < l / 2; t += 0.65) solid.box(x, z, a, t, KERB, 0, 0.22, 0.12, 2.6, 0x6b5f52);
     }
   furniture(d, solid, put);
-  const close = new Kit(), distant = new Kit(solid);
+  // Small things go by squares, so that only those around the player, and in view, are drawn.
+  const kits = new Map<string, { kit: Kit; x: number; z: number }>(), cell = (v: number) => Math.min(PARTS - 1, Math.max(0, Math.floor((v / size) * PARTS)));
+  const close = (x: number, z: number): Kit => {
+    const a = cell(x), b = cell(z), k = `${a}_${b}`;
+    return (kits.get(k) ?? kits.set(k, { kit: new Kit(), x: a, z: b }).get(k)!).kit;
+  };
+  const distant = new Kit(solid);
   placeDecor(d, KERB, distant, close, block, put);
   dressBuildings([...extra.bars, ...extra.solid], d, KERB, close);
-  treePits(d, ox, oz, KERB, net, close.solid);
-  railings(d, KERB, close.solid, (ax, az, bx, bz, piece) => {
+  treePits(d, ox, oz, KERB, net, close);
+  groundDetails(roads, size, ox, oz, KERB, (r, x, z, margin) => clearOfCrossings(net, r, x, z, margin), close);
+  railings(d, KERB, close, (ax, az, bx, bz, piece) => {
     const w = Math.hypot(bx - ax, bz - az), stuff = { ...STUFF.railing, size: [w, 1.65, 0.1] as [number, number, number], mass: 38 * w };
     props.add(key, { kind: 'railing', stuff, x: ox + (ax + bx) / 2, y: KERB, z: oz + (az + bz) / 2, a: Math.atan2(bz - az, bx - ax), ox, oz, pieces: [piece], hold: stuff.hold!, blocks: [col.addWall(key, ox + ax, oz + az, ox + bx, oz + bz, 1.6, true)] });
   });
@@ -486,30 +502,34 @@ export function buildTile(
   add(grass, materials.grass, false);
   add(paint, materials.paint, false);
   add(distant.art, materials.art, false);
+  add(distant.moving, materials.moving, false);
   if (sign) g.add(sign);
 
   parts ??= { bars: balcony(true), solid: balcony(false), cooler: cooler() };
-  const near: THREE.Object3D[] = [];
-  for (const [b, mat] of [[close.solid, materials.solid], [close.art, materials.art]] as const) {
-    if (b.empty) continue;
-    b.slot.material = mat;
-    const mesh = new THREE.Mesh(b.build(), mat);
-    mesh.castShadow = mesh.receiveShadow = true;
-    near.push(mesh);
-  }
+  const near: THREE.Object3D[] = [], small: Small[] = [], side = size / PARTS;
   for (const k of ['bars', 'solid', 'cooler'] as const) {
-    const o = pieces(parts[k], extra[k]);
-    if (o) near.push(o);
+    const by = new Map<number, Piece[]>();
+    for (const p of extra[k]) { const n = cell(p.x) * PARTS + cell(p.z); (by.get(n) ?? by.set(n, []).get(n)!).push(p); }
+    for (const [n, list] of by) small.push({ object: pieces(parts[k], list)!, x: ox + (Math.floor(n / PARTS) + 0.5) * side, z: oz + ((n % PARTS) + 0.5) * side });
   }
+  for (const { kit, x, z } of kits.values())
+    for (const [b, mat] of [[kit.solid, materials.solid], [kit.art, materials.art], [kit.moving, materials.moving]] as const) {
+      if (b.empty) continue;
+      b.slot.material = mat;
+      const object = new THREE.Mesh(b.build(), mat);
+      object.castShadow = mat === materials.solid;
+      object.receiveShadow = true;
+      small.push({ object, x: ox + (x + 0.5) * side, z: oz + (z + 0.5) * side });
+    }
   const blades = buildGrass(lawn(d), KERB + 0.02);
   if (blades) near.push(blades);
   const trees = buildTrees(d, KERB, (x, z, r, stuff, copies) => {
     props.add(key, { kind: 'tree', stuff, x: ox + x, y: KERB, z: oz + z, a: 0, ox, oz, pieces: [], copies, hold: stuff.hold!, blocks: [col.addPost(key, ox + x, oz + z, r, true)] });
   });
   near.push(...trees.near);
-  for (const o of [...near, ...trees.far]) g.add(o);
+  for (const o of [...near, ...trees.far, ...small.map((v) => v.object)]) g.add(o);
   g.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
-  return { group: g, near, far: trees.far, lamps, shops: (d.s ?? []).map((s) => {
+  return { group: g, small, reach: side / 2, near, far: trees.far, lamps, shops: (d.s ?? []).map((s) => {
     const a = (s[2] * Math.PI) / 180;
     return [ox + s[0] / 100 + Math.sin(a) * 1.5, oz + s[1] / 100 - Math.cos(a) * 1.5];
   }) };

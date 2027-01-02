@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { world } from './materials';
 
 export type Quality = 'basse' | 'moyenne' | 'haute';
@@ -79,14 +81,20 @@ const OCCLUSION = {
     }`,
 };
 
-/** Small colour grade and vignette, on the finished picture. */
+/** Last pass, drawn at the full resolution of the screen: enlarges the picture, brings its edges out, small colour grade and vignette. */
 const GRADE = {
-  uniforms: { tDiffuse: { value: null } },
+  uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uSharp: { value: 0.55 } },
   vertexShader: OCCLUSION.vertexShader,
   fragmentShader: /* glsl */ `
-    varying vec2 vUv; uniform sampler2D tDiffuse;
+    varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform float uSharp;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - .5;
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0., uTexel.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0., uTexel.y)).rgb,
+        e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.)).rgb, w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.)).rgb;
+      vec3 low = min(c.rgb, min(min(n, s), min(e, w))), high = max(c.rgb, max(max(n, s), max(e, w)));
+      // Less where the contrast is strong already, and never beyond what is around: no halo.
+      vec3 room = sqrt(clamp(min(low, 1. - high) / max(high, vec3(1e-3)), 0., 1.));
+      c.rgb = clamp(c.rgb + (c.rgb - (n + s + e + w) * .25) * uSharp * (.35 + room), low, high);
       float l = dot(c.rgb, vec3(.21, .72, .07));
       c.rgb = mix(vec3(l), c.rgb, 1.1);
       c.rgb *= 1. - .2 * smoothstep(.35, .9, length(d) * 1.15);
@@ -95,17 +103,43 @@ const GRADE = {
     }`,
 };
 
+/** The scene, smoothed by several samples per pixel. Only this target needs them: every pass after it works on plain pixels. */
+class ScenePass extends Pass {
+  readonly target: THREE.WebGLRenderTarget;
+  private scene: RenderPass;
+  private copy = new ShaderPass(CopyShader);
+
+  constructor(scene: THREE.Scene, camera: THREE.Camera, w: number, h: number, private ao: ShaderPass | null) {
+    super();
+    this.needsSwap = false;
+    this.scene = new RenderPass(scene, camera);
+    this.target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+    if (ao) this.target.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+  }
+
+  render(r: THREE.WebGLRenderer, _: THREE.WebGLRenderTarget, out: THREE.WebGLRenderTarget, dt: number): void {
+    this.scene.render(r, out, this.target, dt, false);
+    (this.ao?.enabled ? this.ao : this.copy).render(r, out, this.target, dt, false);
+  }
+
+  dispose(): void { this.target.depthTexture?.dispose(); this.target.dispose(); this.copy.dispose(); }
+}
+
 /** Renders the scene, with more or less work on the picture. */
 export class Picture {
   quality: Quality = 'moyenne';
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
   private ao: ShaderPass | null = null;
+  private first: ScenePass | null = null;
   private slow = 0;
   private settle = 3;
   /** Set to false once the player has chosen. */
   auto = true;
   onChange: (q: Quality, s: Settings) => void = () => {};
+
+  /** Lines of the picture before it is enlarged to the screen. */
+  height = 1;
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {}
 
@@ -119,31 +153,33 @@ export class Picture {
 
   resize(): void {
     const s = SETTINGS[this.quality], r = this.renderer;
-    r.setPixelRatio(Math.min(devicePixelRatio, s.ratio));
+    // The scene is drawn with `ratio` pixels per point; with effects, the last pass enlarges it better than the browser does.
+    const ratio = Math.min(devicePixelRatio, s.ratio), full = s.effects ? Math.min(devicePixelRatio, 2) : ratio;
+    r.setPixelRatio(full);
     r.setSize(innerWidth, innerHeight, false);
+    const size = new THREE.Vector2(Math.floor(innerWidth * ratio), Math.floor(innerHeight * ratio));
+    this.height = size.y;
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.composer?.dispose();
     this.bloom?.dispose();
-    this.composer = this.bloom = this.ao = null;
+    this.first?.dispose();
+    this.composer = this.bloom = this.ao = this.first = null;
     if (!s.effects) return;
-    const size = r.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
-    if (s.mirror) rt.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
-    const c = (this.composer = new EffectComposer(r, rt));
+    const c = (this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false })));
     c.setPixelRatio(1);
     c.setSize(size.x, size.y);
-    const first = new RenderPass(this.scene, this.camera);
-    c.addPass(first);
     if (s.mirror) {
       this.ao = new ShaderPass(OCCLUSION);
       this.ao.uniforms.uShade.value = s.occlusion ? 1 : 0;
-      c.addPass(this.ao);
     }
+    c.addPass((this.first = new ScenePass(this.scene, this.camera, size.x, size.y, this.ao)));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.3, 0.5, 1);
     c.addPass(this.bloom);
     c.addPass(new OutputPass());
-    c.addPass(new ShaderPass(GRADE));
+    const last = new ShaderPass(GRADE);
+    last.uniforms.uTexel.value.set(1 / size.x, 1 / size.y);
+    c.addPass(last);
   }
 
   render(dt: number): void {
@@ -160,7 +196,7 @@ export class Picture {
     this.bloom!.threshold = 1.35;
     if (this.ao?.enabled) {
       const u = this.ao.uniforms, h = Math.tan((this.camera.fov * Math.PI) / 360);
-      u.tDepth.value = this.composer.readBuffer.depthTexture;
+      u.tDepth.value = this.first!.target.depthTexture;
       u.uNear.value = this.camera.near;
       u.uFar.value = this.camera.far;
       this.camera.updateMatrixWorld();

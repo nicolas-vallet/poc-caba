@@ -21,6 +21,10 @@ from shapely.ops import unary_union
 
 QUIET = {"residential", "living_street", "unclassified"}
 TERRACE = {"restaurant", "casual_eatery", "bar", "coffee_shop", "cafe", "fast_food_restaurant"}
+# What other shops put in front of their window
+GOODS = {"hardware_home_and_garden_store": "tools", "fashion_and_apparel_store": "rail", "books_music_and_video_store": "books",
+         "toys_and_games_store": "balloons", "vehicle_parts_store": "tyres", "animal_and_pet_store": "sacks"}
+ON_WALL = {"barber", "neon", "bulbs", "scaffold", "shrine"}
 # Campo Inchauspe / Gauss-Krüger Buenos Aires, used by the cycle lane file
 GKBA = dict(lon=-58.4627, lat=-34.6297166, a=6378388.0, e2=0.00672267)
 
@@ -118,7 +122,7 @@ class Decor:
         street, s0, sd = at or self.locate(pt)
         sides = [side] if side else [sd, -sd]
         # Containers stand on the carriageway where cars park, otherwise on the pavement.
-        on_road = kind in ("dump", "bell") and street["cls"] in QUIET and street["w"] >= 7 \
+        on_road = kind in ("dump", "bell", "skip") and street["cls"] in QUIET and street["w"] >= 7 \
             and (street["ow"] or street["w"] >= 11)
         for side in sides:
             if on_road and street.get("bike") and side == self.bike_side(street):
@@ -128,6 +132,9 @@ class Decor:
                 if not 2 < s0 + d < street["line"].length - 2:
                     continue
                 x, z, a = self.on_street(street, s0 + d, o)
+                # A long one does not fit in a bend.
+                if kind == "skip" and max(abs(math.sin(self.on_street(street, s0 + d + u, 0)[2] - a)) for u in (-4, -2, 2, 4)) > .012:
+                    continue
                 if kind in ("dump", "bell") and len(self.stoptree.query(Point(x, z), "dwithin", distance=16)):
                     continue
                 if self.clear(x, z, a, half, deep, r or half, on_road):
@@ -260,6 +267,10 @@ class Decor:
             if (q.get("source_tags") or {}) and "centre" in str(q["source_tags"]):
                 continue
             self.kerb(p, "bell" if q["class"] == "recycling" else "dump", .95, .62, slide=18)
+        # Merry-go-rounds: the place is real, the ride itself is a typical one
+        for g, q in self.b.local("place"):
+            if "calesita" in q["names"]["primary"].lower() and q.get("basic_category") in ("playground", "amusement_park", "restaurant"):
+                self.in_park(g, "calesita", 3.6, q["names"]["primary"], reach=60)
         for p, q in self.rows("green_points.csv"):
             if "Atenci" in q["tipo"]:
                 self.in_park(p, "green", 3.2, 0)
@@ -400,6 +411,15 @@ class Decor:
                 if shapely.affinity.scale(whole, k, k).difference(g).area < .02 * g.area:
                     self.add(c.x, c.y, a, "pitch", 0, f"{long * k:.1f}|{wide * k:.1f}|{'goal' if long > 24 else 'hoop'}", 1)
                     break
+        # Tables to play chess, and someone who sells sweets
+        for k, g in enumerate(getattr(b.layers["park"], "geoms", [b.layers["park"]])):
+            if g.area < 1500 or not b.area.contains(g.centroid):
+                continue
+            q = g.representative_point()
+            for n in range(min(5, 1 + int(g.area / 2500))):
+                self.in_park(Point(q.x + 3 * n, q.y), "chess", 1.5, 0, 1)
+            r = self.streets[self.stree.nearest(q)]
+            self.kerb(None, "cart", 1, .45, 0, 1, slide=12, off=.8, at=(r, r["line"].project(q), 1)) or self.in_park(g.boundary.interpolate(20), "cart", 1.1, 0, 1)
         lanes = unary_union([ln for ln, _ in b.paths]).intersection(b.layers["park"].buffer(2))
         for ln in [q for q in getattr(lanes, "geoms", [lanes]) if q.geom_type == "LineString" and q.length > 9]:
             for n, s in enumerate(np.arange(5, ln.length - 3, 7.5)):
@@ -429,6 +449,12 @@ class Decor:
                 q = rnd(key + "n")
                 if q < .5:
                     self.kerb(None, "news" if q < .36 else "flowers", 1.5, .75, 0, 1, slide=8, off=.95, at=(r, s, 1 if rnd(key) < .5 else -1))
+                elif q < .68:
+                    self.kerb(None, "cart", 1, .45, 0, 1, slide=8, off=.8, at=(r, s, 1 if rnd(key) < .5 else -1))
+            if rnd(key + "mail") < .11:
+                r = rs[0]
+                s = r["line"].project(p)
+                self.kerb(None, "mailbox", .27, .27, 0, 1, slide=6, off=.55, at=(r, s + (r["w"] / 2 + 12) * (1 if s < r["line"].length / 2 else -1), 1))
             # Litter baskets at two corners, bollards where an avenue passes
             for n in range(2):
                 r = rs[n % len(rs)]
@@ -465,6 +491,19 @@ class Decor:
                     self.kerb(None, "planter", .6, .4, 0, 1, slide=4, at=(r, s, side))
                 elif v < .5:
                     self.kerb(None, "rack", .9, .35, 0, 1, slide=4, at=(r, s, side))
+                elif v < .68:
+                    self.kerb(None, "psign", .1, .1, 0, 1, slide=4, off=.4, at=(r, s, side))
+                elif v < .84:
+                    self.kerb(None, "bags", .6, .3, 0, 1, slide=6, off=.45, at=(r, s, side))
+                elif v < .88:
+                    self.kerb(None, "barrow", 1.05, .5, 0, 1, slide=6, off=.65, at=(r, s, side))
+                elif v < .93:
+                    self.kerb(None, "works", 1.25, .6, 0, 1, slide=6, off=.8, at=(r, s, side))
+            # Skips for rubble, where cars park: another trade that fills the side streets
+            if quiet and not r.get("bike") and r["w"] >= 7 and (r["ow"] or r["w"] >= 11) and ln.length > 60 and rnd(key + "skip") < .3:
+                # Under 9 m, cars park on the right of traffic only.
+                side = (-1 if r["ow"] == -1 else 1) if r["w"] < 9 else 1 if rnd(key + "side") < .5 else -1
+                self.kerb(None, "skip", 1.9, .88, 0, 1, side=side, at=(r, ln.length * (.3 + .4 * rnd(key + "at")), side))
             # Telephone poles and their cables, along two quiet streets out of three
             if quiet and ln.length > 50 and rnd(r["name"] + "pole") < .66:
                 side, last = 1 if rnd(r["name"]) < .5 else -1, None
@@ -498,8 +537,18 @@ class Decor:
             elif self.rnd(key + "b") < .42:
                 x, z = at(width / 2 - .1, 0)
                 self.add(x, z, a, "blade", 0, name, 1)
+            goods = {"personal_care_and_beauty_store": "barber"}.get(cat)
+            if goods and self.rnd(key + "g") < .7:
+                x, z = at(-width / 2 + .15, 0)
+                self.add(x, z, a, goods, 0, 0, 1)
+            elif self.rnd(key + "neon") < .22 and width > 2:
+                x, z = at(0, 0)
+                self.add(x, z, a, "neon", 0, 1 if cat in TERRACE else {"fashion_and_apparel_store": 2, "convenience_store": 3}.get(cat, 0), 1)
             if room < 2.3:
                 continue
+            if cat in TERRACE and room > 2.6 and width > 3 and self.rnd(key + "l") < .6:
+                x, z = at(0, 0)
+                self.add(x, z, a, "bulbs", 0, f"{min(width, 9) - .4:.1f}", 1)
             if cat in TERRACE:
                 if room > 3.3:
                     for u in np.arange(-width / 2 + .7, width / 2 - .5, 1.75):
@@ -509,6 +558,10 @@ class Decor:
             elif cat in ("food_and_beverage_store", "convenience_store") and room > 2.6:
                 for u in (-width / 2 + .8, width / 2 - .8):
                     stand("crates", u, .42, .5)
+                if cat == "convenience_store":
+                    stand("icebox", 0, .42, .5)
+            elif cat in GOODS and self.rnd(key + "g") < .75:
+                stand(GOODS[cat], -width / 2 + .9, .42, .6)
             elif cat == "flowers_and_gifts_store":
                 stand("pots", -width / 2 + .8, .42, .5)
             elif self.rnd(key) < .25:
@@ -540,16 +593,40 @@ class Decor:
                 self.add(x, z, a + math.pi, "mural", 0, f"{min(w - 1, tall * 1.3):.1f}|{y0:.1f}|{tall:.1f}|{n}", 1)
                 n += 1
 
+    def fronts(self):
+        """Scaffoldings on a few fronts, and small altars in the walls. Which ones is invented."""
+        b = self.b
+        for i, g in enumerate(b.bgeo):
+            c, h, r = g.exterior.coords, b.heights[i], self.rnd(f"{g.centroid.x:.0f}f{g.centroid.y:.0f}")
+            if r > .062 or h < 6:
+                continue
+            for j in range(len(c) - 1):
+                (x1, y1), (x2, y2) = c[j], c[j + 1]
+                w, x, z = math.hypot(x2 - x1, y2 - y1), (x1 + x2) / 2, (y1 + y2) / 2
+                if b.flags[i][j] != 2 or w < 5:
+                    continue
+                ox, oz, a = (y2 - y1) / w, -(x2 - x1) / w, math.atan2(y2 - y1, x2 - x1)
+                if r < .05 and w < 18 and b.surface.distance(Point(x + ox * 1.3, z + oz * 1.3)) > .5 and h > 7 \
+                        and all(self.free(x + ox * .8 + math.cos(a) * u, z + oz * .8 + math.sin(a) * u, .7) for u in np.arange(-w / 2 + .5, w / 2, 1)):
+                    for u in np.arange(-w / 2 + .5, w / 2, 1):
+                        self.take(x + ox * .8 + math.cos(a) * u, z + oz * .8 + math.sin(a) * u, .7)
+                    self.add(x, z, a + math.pi, "scaffold", 0, f"{w - .3:.1f}|{h:.1f}", 1)
+                elif r >= .05 and w >= 6.3:
+                    # Between two windows: the front is cut in bays of 3.1 m, as in the facade shader.
+                    u = w / int(w / 3.1) - w / 2
+                    self.add(x + math.cos(a) * u, z + math.sin(a) * u, a + math.pi, "shrine", 0, 0, 1)
+                break
+
     def sweep(self):
         """Take away what would stand in a traffic lane, mostly where two streets overlap."""
-        lying = {"ramp", "drain", "pitch", "bay", "mural", "blade", "cross", "hospital", "ward", "helipad"}
+        lying = {"ramp", "drain", "pitch", "bay", "mural", "blade", "cross", "hospital", "ward", "helipad"} | ON_WALL
         for (i, j), t in self.b.tiles.items():
             keep = []
             for v in t["d"]:
                 p = Point(i * 250 + v[0] / 100, j * 250 + v[1] / 100)
-                box_ = v[3] in ("dump", "bell") and self.b.surface.intersects(p)
+                box_ = v[3] in ("dump", "bell", "skip") and self.b.surface.intersects(p)
                 near = () if v[3] in lying else (self.streets[k] for k in self.stree.query(p, "dwithin", distance=13))
-                inside = v[3] not in ("mural", "blade", "cross", "hospital", "ward", "helipad") and len(self.b.btree.query(p, "intersects"))
+                inside = v[3] not in {"mural", "blade", "cross", "hospital", "ward", "helipad"} | ON_WALL and len(self.b.btree.query(p, "intersects"))
                 if inside or any(r["line"].distance(p) < r["w"] / 2 + (1.2 if box_ else 0) for r in near if not box_ or r["cls"] not in QUIET):
                     self.count[("invented " if len(v) > 5 else "real ") + v[3]] -= 1
                 else:
@@ -562,6 +639,7 @@ class Decor:
         self.official()
         self.fences()
         self.squares()
+        self.fronts()
         self.shops()
         self.invented()
         self.walls()
