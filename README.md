@@ -108,7 +108,7 @@ src/taxi/                 tarif officiel, courses, taximètre à l'écran
 src/player/ src/ui/       joueur et passants, mini-carte et plan
 ```
 
-Le mobilier percuté suit une vraie mécanique (`src/world/rigid.ts` pour les solides, `src/world/props.ts` pour les chocs). Ce qui est posé glisse, bascule et se vide. Ce qui est fixé tient tant que l'énergie du choc reste sous la résistance de sa fixation, puis s'arrache en absorbant cette énergie. Le véhicule et les passants reçoivent exactement l'impulsion inverse : c'est elle qui fait les dégâts. Seuls les bâtiments, les bouches de subte, leurs ascenseurs, la fontaine, le grand mât et le point vert ne bougent jamais. Une tuile quittée puis rechargée retrouve son état d'origine.
+Le mobilier percuté suit une vraie mécanique (`src/world/rigid.ts` pour les solides, `src/world/props.ts` pour les chocs). Ce qui est posé glisse, bascule et se vide. Ce qui est fixé tient tant que l'énergie du choc reste sous la résistance de sa fixation, puis s'arrache en absorbant cette énergie. Le véhicule et les passants reçoivent exactement l'impulsion inverse : c'est elle qui fait les dégâts. Seuls les bâtiments, les bouches de subte, leurs ascenseurs, la fontaine, le monument, le grand mât et le point vert ne bougent jamais. Une tuile quittée puis rechargée retrouve son état d'origine.
 
 Aucune image n'est téléchargée : les textures (2048 × 2048) sont calculées par la carte graphique au démarrage (`src/world/forge.ts`). Tout l'éclairage public est peint dans une seule texture vue de dessus (`src/world/lamps.ts`), que chaque matière lit. Une seconde vue de dessus (`src/world/streetMap.ts`) donne au sol la place des trottoirs et la hauteur des maisons, pour placer les flaques et leurs reflets.
 
