@@ -10,11 +10,11 @@ export type Quality = 'basse' | 'moyenne' | 'haute';
 export const QUALITIES: Quality[] = ['basse', 'moyenne', 'haute'];
 
 /** `mirror`: wet ground reflects what is on the screen, on top of the houses it always shows. */
-export interface Settings { ratio: number; effects: boolean; occlusion: boolean; mirror: boolean; shadow: number; detail: number; cars: number; people: number }
+export interface Settings { ratio: number; effects: boolean; occlusion: boolean; mirror: boolean; shadow: number; detail: number; cars: number; people: number; bikes: number }
 export const SETTINGS: Record<Quality, Settings> = {
-  basse: { ratio: 1, effects: false, occlusion: false, mirror: false, shadow: 1024, detail: 5, cars: 22, people: 40 },
-  moyenne: { ratio: 1.25, effects: true, occlusion: false, mirror: true, shadow: 2048, detail: 50, cars: 40, people: 90 },
-  haute: { ratio: 2, effects: true, occlusion: true, mirror: true, shadow: 4096, detail: 90, cars: 56, people: 160 },
+  basse: { ratio: 1, effects: false, occlusion: false, mirror: false, shadow: 1024, detail: 5, cars: 22, people: 40, bikes: 7 },
+  moyenne: { ratio: 1.25, effects: true, occlusion: false, mirror: true, shadow: 2048, detail: 50, cars: 40, people: 90, bikes: 12 },
+  haute: { ratio: 2, effects: true, occlusion: true, mirror: true, shadow: 4096, detail: 90, cars: 56, people: 160, bikes: 18 },
 };
 
 /** Darkens creases and the foot of things from the depth of the picture, and mirrors the street in wet ground. */

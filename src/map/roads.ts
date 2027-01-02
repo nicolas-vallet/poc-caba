@@ -9,10 +9,16 @@ export interface Road {
   length: number;
   /** Protected cycle lane, on the left of traffic: see bikeSide. */
   bike: boolean;
+  /** False when it goes one way only, with the traffic: on the avenues. */
+  bikeBoth: boolean;
 }
 
 /** Width of a two-way cycle lane with its separator, m. */
 export const BIKE_LANE = 2.4;
+/** Lanes of an avenue, both directions and the cycle lane included. */
+export const laneCount = (r: Road): number => Math.max(r.oneway === 0 ? 2 : 1, Math.round(r.width / 3.3));
+/** Width of the cycle lane of a street with its separator, m: on an avenue it takes the whole left lane. */
+export const bikeWidth = (r: Road): number => (r.bikeBoth ? BIKE_LANE : r.width / laneCount(r));
 
 /** Side of the cycle lane: 1 to the right of the line's own direction, -1 to its left, 0 without one. */
 export const bikeSide = (r: Road): -1 | 0 | 1 => (r.bike ? (r.oneway === -1 ? 1 : -1) : 0);
@@ -37,7 +43,7 @@ export class RoadNetwork {
     this.roads = tuples.map(([cls, name, width, oneway, pts, bike]) => {
       let length = 0;
       for (let i = 2; i < pts.length; i += 2) length += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
-      return { cls, name, width, oneway, pts, length, bike: bike === 1 };
+      return { cls, name, width, oneway, pts, length, bike: !!bike, bikeBoth: bike !== 2 };
     });
     this.roads.forEach((r, i) => {
       for (let k = 2; k < r.pts.length; k += 2) {

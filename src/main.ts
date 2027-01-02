@@ -21,6 +21,7 @@ import { touchCircle } from './vehicles/physics';
 import { along, progress, StreetGraph } from './vehicles/graph';
 import { Horns } from './vehicles/horn';
 import { Ambulances } from './vehicles/ambulances';
+import { Cyclists } from './vehicles/cyclists';
 import { Traffic } from './vehicles/traffic';
 import { City } from './world/city';
 import { Effects } from './world/effects';
@@ -60,6 +61,16 @@ async function start(): Promise<void> {
   const people = new People(graph);
   people.height = (x, z) => city.height(x, z);
   const { props } = city;
+  const cyclists = new Cyclists(graph, fleet, traffic);
+  cyclists.height = (x, z) => city.height(x, z);
+  cyclists.onBell = (v) => { if (Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 60) horns.blow(v, 0); };
+  cyclists.onOff = (c, thrown) => {
+    const { v } = c, side = thrown ? 0 : 0.75;
+    people.dismount(c.kind, c.tint, v.x + Math.sin(v.heading) * side, v.z - Math.cos(v.heading) * side, v.heading, thrown);
+    if (!thrown) return;
+    fleet.settle(v);
+    if (fleet.all.has(v)) props.topple(v);
+  };
   people.push = (x, z, r) => {
     const a = city.collision.push(x, z, r), b = props.push(x + (a?.[0] ?? 0), z + (a?.[1] ?? 0), r);
     return a && b ? [a[0] + b[0], a[1] + b[1]] : a ?? b;
@@ -87,6 +98,7 @@ async function start(): Promise<void> {
     traffic.target = q.cars;
     traffic.buses = Math.round(q.cars / 5);
     people.target = q.people;
+    cyclists.target = q.bikes;
     falling.density = q.effects ? 1 : 0.5;
     flames.density = q.effects ? 1 : 0.6;
   };
@@ -98,7 +110,7 @@ async function start(): Promise<void> {
   const chase = new ChaseCamera(camera);
   const map = new CityMap(city, $('mini'), $('full'));
   const beam = new THREE.SpotLight(0xffe9bd, 0, 70, 0.5, 0.7, 1.3);
-  scene.add(city.group, fleet.group, traffic.group, people.group, effects.group, falling.group, flames.group, brigade.group, taxi.group, props.group, player.figure.group, beam, beam.target);
+  scene.add(city.group, fleet.group, traffic.group, people.group, cyclists.group, effects.group, falling.group, flames.group, brigade.group, taxi.group, props.group, player.figure.group, beam, beam.target);
   picture.set('haute');
 
   [player.x, player.z] = city.index.spawn;
@@ -314,7 +326,7 @@ async function start(): Promise<void> {
       v.speed = 0;
       v.siren = false;
       fleet.settle(v);
-      const c = Math.cos(v.heading), s = Math.sin(v.heading), n = v.kind === 'colectivo' ? 9 : v.kind === 'autobomba' ? 3 : 1 + Math.round(Math.random());
+      const c = Math.cos(v.heading), s = Math.sin(v.heading), n = v.kind === 'bici' ? 0 : v.kind === 'colectivo' ? 9 : v.kind === 'autobomba' ? 3 : 1 + Math.round(Math.random());
       for (let i = 0; i < n; i++) {
         const side = v.kind === 'colectivo' ? 1 : i % 2 ? 1 : -1, u = v.kind === 'colectivo' ? (i % 2 ? BUS.door[0] : BUS.door[1]) + (i - n / 2) * 0.25 : 0.4, w = side * (v.spec.width / 2 + 0.45 + 0.3 * Math.floor(i / 2));
         people.escape(v.x + c * u - s * w, v.z + s * u + c * w, v.heading + side * (Math.PI / 2) + (Math.random() - 0.5));
@@ -469,7 +481,10 @@ async function start(): Promise<void> {
       mischief(dt, at.x, at.z);
       alert(now);
       evacuate();
-      traffic.update(dt, sky.time, at.x, at.z, [...people.obstacles(), ...props.obstacles(), ...fires.obstacles(), ...brigade.people(), ...(riding ? [] : [me])]);
+      const around = [...people.obstacles(), ...props.obstacles(), ...fires.obstacles(), ...brigade.people(), ...(riding ? [] : [me])];
+      traffic.update(dt, sky.time, at.x, at.z, around);
+      cyclists.out = (0.35 + 0.65 * sky.day) * (1 - 0.6 * weather.rain);
+      cyclists.update(dt, sky.time, at.x, at.z, around);
       brigade.update(dt, at.x, at.z);
       ambulances.update(dt, at.x, at.z);
       people.update(dt, at.x, at.z, riding ? null : me, fleet.close);
@@ -557,7 +572,7 @@ async function start(): Promise<void> {
   });
 
   // For automated checks and for the browser console.
-  Object.assign(window, { game: { city, fleet, traffic, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, camera, player, board, get seat() { return seat; }, job, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
+  Object.assign(window, { game: { city, fleet, traffic, cyclists, ambulances, people, graph, network, effects, fires, flames, soot, brigade, picture, weather, camera, player, board, get seat() { return seat; }, job, horns, sky, chase, renderer, travel, enter, leave, get riding() { return riding; } } });
 }
 
 start().catch((e) => {

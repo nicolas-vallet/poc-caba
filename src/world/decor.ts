@@ -1,5 +1,5 @@
 import { hash2, inPoly } from '../map/geo';
-import { BIKE_LANE, bikeSide, type Road, type RoadNetwork, walkLine } from '../map/roads';
+import { bikeSide, bikeWidth, type Road, type RoadNetwork, walkLine } from '../map/roads';
 import type { TileData } from '../map/types';
 import { crowdGeometry } from '../player/body';
 import { banner, type Cell, label, picture } from './art';
@@ -642,24 +642,25 @@ export function railings(d: TileData, kerb: number, b: MeshBuilder, wall: (ax: n
     }
 }
 
-/** Protected cycle lanes: their streets are real, the width and the drawing are typical. */
+/** Protected cycle lanes: their streets are real, the width and the drawing are typical.
+ * On the avenues they take the left lane, and stay green all the way through the crossings. */
 export function cycleLanes(roads: Road[], size: number, ox: number, oz: number, clear: (r: Road, x: number, z: number, margin: number) => boolean, paint: MeshBuilder, solid: MeshBuilder): void {
   for (const r of roads) {
     const side = bikeSide(r);
     if (!side) continue;
-    const inner = (r.width / 2 - BIKE_LANE) * side, mid = (r.width / 2 - (BIKE_LANE - 0.25) / 2) * side;
+    const wide = bikeWidth(r), inner = (r.width / 2 - wide) * side, mid = (r.width / 2 - (wide - 0.25) / 2) * side;
     let n = 0;
     walkLine(r.pts, r.length, 1, 2, 0.5, (cx, cz, a) => {
       const at = (o: number): [number, number] => [cx - Math.sin(a) * o - ox, cz + Math.cos(a) * o - oz];
       const k = n++;
-      if (cx < ox || cz < oz || cx >= ox + size || cz >= oz + size || !clear(r, cx, cz, 1.5)) return;
+      if (cx < ox || cz < oz || cx >= ox + size || cz >= oz + size || (r.bikeBoth && !clear(r, cx, cz, 1.5))) return;
       const inside = clear(r, cx, cz, 7);
-      if (!inside) { paint.slab(...at(mid), 0.012, a, 2.02, BIKE_LANE - 0.35, 0x3d7d55); return; }
+      if (!inside) { paint.slab(...at(mid), 0.012, a, 2.02, wide - 0.35, 0x3d7d55); return; }
       solid.mat(0.85).box(...at(inner + side * 0.14), a, 0, 0, 0, 1.55, 0.13, 0.24, k % 2 ? 0xa9a59b : 0xd0a92c);
-      if (k % 2) paint.slab(...at(mid), 0.014, a, 1.1, 0.09, 0xe2b33c);
+      if (k % 2 && r.bikeBoth) paint.slab(...at(mid), 0.014, a, 1.1, 0.09, 0xe2b33c);
       if (k % 12 === 4) {
         // Bicycle painted on the ground
-        const [x, z] = at(mid - side * 0.55), w = 0xe9e7df;
+        const [x, z] = at(mid - (r.bikeBoth ? side * 0.55 : 0)), w = 0xe9e7df;
         for (const o of [-0.42, 0.42]) for (let i = 0; i < 8; i++) { const t = (i / 8) * 6.283; paint.slab(x + Math.cos(a) * (o + Math.cos(t) * 0.27) - Math.sin(a) * Math.sin(t) * 0.27, z + Math.sin(a) * (o + Math.cos(t) * 0.27) + Math.cos(a) * Math.sin(t) * 0.27, 0.016, a + t + Math.PI / 2, 0.22, 0.06, w); }
         paint.slab(x, z, 0.016, a + 0.5, 0.8, 0.06, w);
         paint.slab(x, z, 0.016, a - 0.5, 0.8, 0.06, w);

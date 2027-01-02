@@ -568,9 +568,33 @@ export const materials = {
       mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }`,
     vertex: `{
       // aJoint: hip/shoulder height, knee/elbow height, side, limb (1 leg, 2 arm). aGait: phase, stride, down (-1: hailing), height (+5 when holding an umbrella).
-      bool holds = aGait.w > 5.0; float tall = holds ? aGait.w - 5.0 : aGait.w;
+      // On a bicycle: crank angle, 1 riding … 0 left foot on the ground, 0, 10. Lengths as in body.ts, origin under the saddle.
+      bool rides = aGait.w > 9.0, holds = !rides && aGait.w > 5.0; float tall = rides ? aGait.w - 9.0 : holds ? aGait.w - 5.0 : aGait.w;
       float s = sin(aGait.x + (aJoint.z > 0.0 ? 3.14159 : 0.0)), c = cos(aGait.x + (aJoint.z > 0.0 ? 3.14159 : 0.0));
-      if (aJoint.w > 0.5) {
+      if (rides) {
+        const float HALF = 1.5707963;
+        const vec2 hip = vec2(0.0, 0.9);
+        mat2 bow = rot2(-0.42);
+        if (aJoint.w < 0.5) {
+          // The head stays up while the back bends.
+          if (transformed.y > 1.5) { transformed.xy = rot2(0.34) * (transformed.xy - vec2(0.0, 1.47)) + vec2(0.0, 1.47); objectNormal.xy = rot2(0.34) * objectNormal.xy; }
+          transformed.xy = bow * (transformed.xy - hip) + hip; objectNormal.xy = bow * objectNormal.xy;
+        } else {
+          // Two bones from the joint to where the foot or the hand has to be.
+          bool leg = aJoint.w < 1.5, grounded = leg && aJoint.z < 0.0;
+          float turn = aGait.x + (aJoint.z < 0.0 ? 3.14159 : 0.0), free = grounded ? 1.0 - aGait.y : 0.0;
+          vec2 root = leg ? hip : bow * (vec2(0.0, aJoint.x) - hip) + hip;
+          vec2 goal = leg ? mix(vec2(0.1, 0.3) + 0.165 * vec2(cos(turn), sin(turn)), vec2(0.08, 0.02), free) : vec2(0.56, 0.99);
+          float a = aJoint.x - aJoint.y, b = leg ? 0.46 : 0.27, fold = leg ? 1.0 : -1.0;
+          vec2 way = goal - root;
+          float d = clamp(length(way), abs(a - b) + 0.01, a + b - 0.002);
+          float swing = atan(way.y, way.x) + HALF + fold * acos(clamp((a * a + d * d - b * b) / (2.0 * a * d), -1.0, 1.0));
+          float bend = -fold * (2.0 * HALF - acos(clamp((a * a + b * b - d * d) / (2.0 * a * b), -1.0, 1.0)));
+          if (transformed.y < aJoint.y) { transformed.xy = rot2(bend) * (transformed.xy - vec2(0.0, aJoint.y)) + vec2(0.0, aJoint.y); objectNormal.xy = rot2(bend) * objectNormal.xy; }
+          transformed.xy = rot2(swing) * (transformed.xy - vec2(0.0, aJoint.x)) + root; objectNormal.xy = rot2(swing) * objectNormal.xy;
+          transformed.z -= free * 0.2 * max(0.0, 0.9 - transformed.y);
+        }
+      } else if (aJoint.w > 0.5) {
         bool leg = aJoint.w < 1.5;
         float bend = leg ? -max(0.0, c) * 1.0 * aGait.y : 0.25 + 0.35 * aGait.y;
         bool up_ = holds && !leg && aJoint.z < 0.0; if (up_) bend = 2.1;
@@ -579,7 +603,7 @@ export const materials = {
         float swing = up_ ? 0.25 : hails ? 2.45 + 0.12 * sin(uTime * 5.0) : (leg ? 0.62 : -0.5) * s * aGait.y;
         transformed.xy = rot2(swing) * (transformed.xy - vec2(0.0, aJoint.x)) + vec2(0.0, aJoint.x);
       }
-      transformed.y += abs(cos(aGait.x)) * 0.035 * aGait.y;
+      if (!rides) transformed.y += abs(cos(aGait.x)) * 0.035 * aGait.y;
       transformed *= tall;
       float fall = max(0.0, aGait.z); transformed.xy = rot2(-1.5 * fall) * transformed.xy; transformed.y += 0.14 * fall;
       vTint = aPart < 0.5 ? aTop : aPart < 1.5 ? aBottom : aPart < 2.5 ? aSkin : aPart < 3.5 ? aHair : vec3(0.03);

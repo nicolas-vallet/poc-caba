@@ -894,7 +894,7 @@ class Builder:
             names.append([i, j])
             (out / "tiles" / f"{i}_{j}.json").write_text(s)
         flat = lambda ln: [round(v, 1) for c in ln.coords for v in c]
-        net = [[r["cls"], r["name"], r["w"], r["ow"], flat(r["line"])] + [1] * bool(r.get("bike"))
+        net = [[r["cls"], r["name"], r["w"], r["ow"], flat(r["line"])] + ([r["bike"]] if r.get("bike") else [])
                for r in self.net]
         (out / "roads.json").write_text(dump(net))
         self.stats |= {"roads": len(net), "road_km": round(sum(r["line"].length for r in self.net) / 1000, 1),
