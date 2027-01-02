@@ -20,7 +20,7 @@ const PAINT: Record<VehicleKind, number[]> = {
 };
 
 /** The cars of the city, as body shapes; the commonest come more often. */
-type Style = 'hatch' | 'sedan' | 'suv' | 'pickup' | 'van';
+export type Style = 'hatch' | 'sedan' | 'suv' | 'pickup' | 'van';
 const STYLES: Style[] = ['hatch', 'sedan', 'suv', 'hatch', 'pickup', 'sedan', 'van'];
 const STYLE: Record<Style, Partial<VehicleSpec>> = {
   hatch: { length: 3.95, width: 1.7, height: 1.47, wheelbase: 2.47, mass: 1020 },
@@ -29,7 +29,7 @@ const STYLE: Record<Style, Partial<VehicleSpec>> = {
   pickup: { label: 'Pick-up', length: 5.25, width: 1.86, height: 1.8, wheelbase: 3.08, mass: 1950, cog: 0.72, accel: 4.2, grip: 7.2, drive: 'rear', front: 0.55 },
   van: { label: 'Utilitaire', length: 4.25, width: 1.76, height: 1.82, wheelbase: 2.7, mass: 1320, cog: 0.7, accel: 4.3, grip: 7.2 },
 };
-const styleOf = (kind: VehicleKind, paint: number): Style => (kind === 'taxi' ? 'sedan' : STYLES[paint % STYLES.length]);
+export const styleOf = (kind: VehicleKind, paint: number): Style => (kind === 'taxi' ? 'sedan' : STYLES[paint % STYLES.length]);
 
 export const paintCount = (kind: VehicleKind) => PAINT[kind].length * (kind === 'auto' ? STYLES.length : 1);
 const specs = new Map<Style, VehicleSpec>();
@@ -103,17 +103,52 @@ function sitter(x: number, y: number, z: number, top: number, hair: number, skin
   return p;
 }
 
+/** Somebody in a vehicle: hips at (x, y, z), and clothes, skin and hair. */
+export interface Occupant { x: number; y: number; z: number; top: number; skin: number; hair: number; driver: boolean }
+/** Who shows through the windows: nobody, the one at the wheel, or everybody. */
+type Crew = 'none' | 'driver' | 'all';
+
 const TOPS = [0x8c2f2a, 0xd8d6cf, 0x2f4a6b, 0x4c5a44, 0xc7a23a, 0x22262c, 0x7fa9cf, 0x5b3a58], HAIR = [0x18110d, 0x2b1b12, 0x8b8985, 0x4a2f1c];
+
+/** Where the cabin of a car starts and ends, along x, at the belt (a, b) and under the roof (ra, rb). */
+export function carLines(style: Style, { length: L, height: H }: VehicleSpec) {
+  const f = L / 2, tall = H > 1.6, lift = tall ? 0.1 : 0, belt = (tall ? 1.1 : 0.93) + (style === 'van' ? 0.02 : 0);
+  const a = style === 'sedan' ? -f + 0.58 : style === 'pickup' ? -0.52 : -f + 0.1, ra = style === 'sedan' ? -f + 1.22 : style === 'pickup' ? -0.36 : -f + (style === 'hatch' ? 0.5 : 0.24);
+  const b = f - (style === 'van' ? 0.72 : style === 'pickup' ? 1.42 : 1.08), rb = f - (style === 'van' ? 1.35 : style === 'pickup' ? 2.15 : tall ? 1.8 : 1.88);
+  return { tall, lift, belt, a, ra, b, rb, mid: style === 'pickup' ? 0.28 : (ra + rb) / 2 - 0.02 };
+}
+
+/** The people in a vehicle on the move, the driver first. Two-wheelers carry theirs outside. */
+export function occupants(kind: VehicleKind, paint: number, line: string | null = null): Occupant[] {
+  const spec = specOf(kind, paint), f = spec.length / 2, skins = [0xc08a68, 0xa8704e, 0xd9a98a];
+  const who = (x: number, y: number, z: number, n: number, driver = false): Occupant => ({ x, y, z, top: TOPS[n % TOPS.length], skin: driver ? skins[0] : skins[n % 3], hair: HAIR[n % 4], driver });
+  if (kind === 'bici' || kind === 'moto') return [];
+  if (kind === 'camion') return [{ ...who(f - 1.2, 1.62, -0.55, 0, true), top: TOPS[2] }];
+  if (kind === 'ambulancia') return [{ ...who(f - 1.85, 1.0, -0.46, 0, true), top: BANDS[paint % 2][0] }];
+  if (kind === 'autobomba') return [-0.65, 0.6].map((z) => ({ ...who(f - 1.32, 1.66, z, 0, z < 0), top: 0x1d2430, hair: 0x8f1713 }));
+  if (kind === 'colectivo') return [{ ...who(f - 1.2, BUS.floor + 0.56, -0.72, 1, true), top: 0x9fc0dd }, ...BUS_SEATS.flatMap(([x, z], i) => {
+    const seed = (i * 7 + Number(line ?? 3) * 5) % 11;
+    return seed < 5 && !(x === MY_SEAT[0] && z === MY_SEAT[1]) ? [who(x - 0.06, BUS.floor + 0.5, z, seed + i)] : [];
+  })];
+  const style = styleOf(kind, paint), { belt, mid } = carLines(style, spec), fx = mid + (style === 'pickup' ? 0.35 : 0.3) - 0.08, y = belt - 0.33;
+  const res = [{ ...who(fx, y, -0.36, paint, true), top: TOPS[(paint >> 3) % TOPS.length] }];
+  // Taxis on the move are free, and one car in two carries somebody else.
+  if (kind === 'taxi') return res;
+  const n = (paint * 7 + 3) % 10;
+  if (n < 5) res.push(who(fx, y, 0.36, paint + 3));
+  if (n < 2 && style !== 'pickup' && style !== 'van') res.push(who(mid - 0.7, y, 0.36, paint + 5), who(mid - 0.7, y, -0.36, paint + 6));
+  return res;
+}
+const seated = (kind: VehicleKind, paint: number, crew: Crew, line: string | null = null): THREE.BufferGeometry[] =>
+  occupants(kind, paint, line).filter((o) => crew === 'all' || (crew === 'driver' && o.driver)).flatMap((o) => sitter(o.x, o.y, o.z, crew === 'driver' ? 0xf1f1ee : o.top, crew === 'driver' ? 0x1c120c : o.hair, o.skin, o.driver));
 
 function car(style: Style, paint: number, spec: VehicleSpec, lit: boolean, taxi: boolean): Parts {
   const { length: L, width: W, height: H, wheelbase: B } = spec, f = L / 2, w = W / 2, { HEAD, REAR, LED } = lights(lit);
   const p: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
-  const tall = H > 1.6, lift = tall ? 0.1 : 0, r = tall ? 0.36 : 0.315, belt = (tall ? 1.1 : 0.93) + (style === 'van' ? 0.02 : 0), hood = belt - (style === 'van' ? 0.04 : 0.02);
+  const { tall, lift, belt, a, ra, b, rb, mid } = carLines(style, spec), r = tall ? 0.36 : 0.315, hood = belt - (style === 'van' ? 0.04 : 0.02);
   // Tail of the lower body, then where the cabin starts and ends at the belt and at the roof.
   const tail: Line = style === 'sedan' ? [[-f, 0.9], [-f + 0.08, 0.95], [-f + 0.7, belt + 0.03]] : style === 'pickup' ? [[-f, 1.02], [-f + 0.05, 1.08], [-f + 0.3, 1.09]] : [[-f, belt - 0.04], [-f + 0.35, belt + 0.02]];
   const nose: Line = [[f - (style === 'van' ? 0.95 : 1.28), belt], [f - 0.62, hood - 0.05], [f - 0.26, hood - 0.13], [f - 0.05, hood - 0.25], [f, hood - 0.27]];
-  const a = style === 'sedan' ? -f + 0.58 : style === 'pickup' ? -0.52 : -f + 0.1, ra = style === 'sedan' ? -f + 1.22 : style === 'pickup' ? -0.36 : -f + (style === 'hatch' ? 0.5 : 0.24);
-  const b = f - (style === 'van' ? 0.72 : style === 'pickup' ? 1.42 : 1.08), rb = f - (style === 'van' ? 1.35 : style === 'pickup' ? 2.15 : tall ? 1.8 : 1.88);
   const shell: Shell = {
     top: [...tail, ...nose], bottom: [[-f, 0.34 + lift], [-f + 0.25, 0.23 + lift], [f - 0.3, 0.2 + lift], [f, 0.25 + lift]],
     half: [[-f, w - 0.09], [-f + 0.3, w - 0.03], [-f + 0.8, w - 0.008], [f - 1, w - 0.008], [f - 0.35, w - 0.05], [f, w - 0.15]],
@@ -131,7 +166,6 @@ function car(style: Style, paint: number, spec: VehicleSpec, lit: boolean, taxi:
   const roof = taxi ? 0xe0a800 : paint, rw = (w - 0.12) * 0.82;
   const cover: Shell = { top: [[ra - 0.12, H - 0.075], [ra + 0.1, H - 0.012], [(ra + rb) / 2, H + 0.02], [rb - 0.05, H - 0.018], [rb + 0.13, H - 0.075]], bottom: [[ra - 0.12, H - 0.11], [rb + 0.13, H - 0.11]], half: [[ra - 0.12, rw], [rb + 0.13, rw]], power: 5, taper: 0.05, cuts: [14, 24] };
   p.push(loft(cover, roof, colour), box((ra + rb) / 2, H - 0.115, 0, rb - ra, 0.012, rw * 1.9, 0xb9b6ad, CLOTH));
-  const mid = style === 'pickup' ? 0.28 : (ra + rb) / 2 - 0.02;
   for (const z of [-1, 1]) {
     // Posts lie on the glass: x limits at the belt and under the roof.
     const post = (a0: number, a1: number, b0: number, b1: number, hex: number, sf: Surf, off = 0.006, hi = H - 0.085) => {
@@ -192,7 +226,6 @@ function car(style: Style, paint: number, spec: VehicleSpec, lit: boolean, taxi:
     if (style !== 'pickup' && style !== 'van') p.push(round(mid - 0.62, belt - 0.42, 0, 0.5, 0.16, W - 0.42, 0.06, 0x24262a, CLOTH), round(mid - 0.9, belt - 0.12, 0, 0.14, 0.6, W - 0.42, 0.06, 0x24262a, CLOTH));
     p.push(round(b - 0.42, belt - 0.05, 0, 0.3, 0.2, W - 0.32, 0.07, 0x17191b), box(0, 0.33 + lift, 0, b - a - 0.5, 0.02, W - 0.3, 0x1b1c1e, CLOTH));
     p.push(ring(0, 0, 0, 0.17, 0.014, 0x101112).rotateY(Math.PI / 2).rotateZ(0.35).translate(b - 0.62, belt + 0.03, -0.36));
-    if (lit) p.push(...sitter(fx - 0.08, belt - 0.33, -0.36, TOPS[(paint >> 3) % TOPS.length], HAIR[paint % 4], 0xc08a68, true));
   }
   return { solid: p, glass };
 }
@@ -247,12 +280,12 @@ function bus(line: string | null, spec: VehicleSpec, lit: boolean): Parts {
   }
   // Roof: air conditioning, hatch
   p.push(round(-1.2, 3.1, 0, 2.5, 0.2, 1.5, 0.08, 0xcfd2d2), round(2.4, 3.05, 0, 0.9, 0.1, 0.8, 0.04, 0xbfc3c4));
-  p.push(...cabin(lit, line));
+  p.push(...cabin(lit));
   return { solid: p, glass };
 }
 
 /** Inside of the bus: what shows through the windows, and what surrounds a passenger. */
-function cabin(lit: boolean, line: string | null): THREE.BufferGeometry[] {
+function cabin(lit: boolean): THREE.BufferGeometry[] {
   const p: THREE.BufferGeometry[] = [], L = SPECS.colectivo.length, f = L / 2, w = SPECS.colectivo.width / 2, y = BUS.floor;
   p.push(box(0, y, 0, L - 0.3, 0.03, 2.3, 0x3c3f43, CLOTH));
   if (coarse.on) return p;
@@ -266,15 +299,12 @@ function cabin(lit: boolean, line: string | null): THREE.BufferGeometry[] {
     p.push(tube([-f + 0.6, 2.12, z * 0.42], [f - 1.9, 2.12, z * 0.42], 0.017, 0xe0a800, [0.35, 0.1, 0]));
   }
   for (let i = 0; i < 6; i++) for (const z of [-0.3, 0.68]) { const x = 3.3 - i * 1.5; if (z < 0 || Math.abs(x - BUS.door[1]) > 0.5) p.push(tube([x, y, z], [x, BUS.head, z], 0.017, 0xe0a800, [0.35, 0.1, 0]), round(x, 1.5, z, 0.05, 0.09, 0.05, 0.015, 0xb01818)); }
-  BUS_SEATS.forEach(([x, z], i) => {
+  BUS_SEATS.forEach(([x, z]) => {
     p.push(round(x, y + 0.43, z, 0.42, 0.07, 0.42, 0.03, 0x1f3f78, CLOTH), round(x - 0.2, y + 0.76, z, 0.07, 0.62, 0.42, 0.03, 0x1f3f78, CLOTH), box(x - 0.245, y + 0.76, z, 0.02, 0.6, 0.41, 0x8f9699), tube([x, y, z], [x, y + 0.4, z], 0.03, 0x55595c, STEEL), tube([x - 0.23, y + 1.08, z - 0.16], [x - 0.23, y + 1.08, z + 0.16], 0.016, 0xe0a800));
-    const seed = (i * 7 + Number(line ?? 3) * 5) % 11;
-    if (lit && seed < 5 && !(x === MY_SEAT[0] && z === MY_SEAT[1])) p.push(...sitter(x - 0.06, y + 0.5, z, TOPS[(seed + i) % TOPS.length], HAIR[(seed + i) % 4], seed % 2 ? 0xc08a68 : 0xa8704e));
   });
   // Driver, ticket reader, partition
   p.push(round(f - 1.15, y + 0.5, -0.72, 0.46, 0.1, 0.46, 0.04, 0x202225, CLOTH), round(f - 1.4, y + 0.9, -0.72, 0.1, 0.75, 0.46, 0.05, 0x202225, CLOTH), round(f - 0.35, 1.05, 0, 0.5, 0.36, 2.1, 0.08, 0x2a2d30), ring(0, 0, 0, 0.23, 0.018, 0x101112).rotateY(Math.PI / 2).rotateZ(1).translate(f - 0.68, 1.16, -0.72));
   p.push(box(f - 1.62, 1.1, -0.72, 0.03, 1.5, 0.95, 0x8f9699), round(f - 1.3, 1.2, 0.1, 0.12, 0.3, 0.2, 0.03, 0xe0a800), tube([f - 1.3, y, 0.1], [f - 1.3, 1.06, 0.1], 0.03, 0x55595c, STEEL));
-  if (lit) p.push(...sitter(f - 1.2, y + 0.56, -0.72, 0x9fc0dd, HAIR[1], 0xc08a68, true));
   return p;
 }
 
@@ -294,7 +324,6 @@ function truck(paint: number, spec: VehicleSpec, lit: boolean): Parts {
   p.push(panel(-1.05, 2.08, 0, L - 2.15, 2.45, W, 0xd7d6d0, [0.5, 0.1, 0]), round(f, 0.72, 0, 0.16, 0.34, W - 0.12, 0.05, BLACK), box(f + 0.085, 0.72, 0, 0.012, 0.12, 0.4, 0xf1f2f2), box(-f + 0.01, 2.05, 0, 0.03, 2.2, 0.03, 0x8a8a86));
   for (let i = 0; i < 5; i++) p.push(box(f - 0.005, 1.14 + i * 0.07, 0, 0.03, 0.03, 1.3, i % 2 ? CHROME : BLACK, STEEL));
   p.push(round(f - 1.25, 1.4, 0, 0.5, 0.5, W - 0.5, 0.08, 0x24262a, CLOTH), round(f - 1.5, 1.85, 0, 0.14, 0.6, W - 0.5, 0.06, 0x24262a, CLOTH));
-  if (lit) p.push(...sitter(f - 1.2, 1.62, -0.55, TOPS[2], HAIR[0], 0xc08a68, true));
   return { solid: p, glass };
 }
 
@@ -340,7 +369,6 @@ function ambulance(paint: number, spec: VehicleSpec, lit: boolean): Parts {
   // Roof: fan, and the housings of the beacons, whose light is a mesh of its own
   p.push(round(-0.6, H, 0, 0.7, 0.14, 0.8, 0.05, 0xd5d8d6));
   for (const [x, l] of [[f - 2.35, 1.5], [-f + 0.3, 1.5]]) p.push(round(x, H - 0.02, 0, 0.34, 0.06, l, 0.02, BLACK), round(x, H + 0.05, 0, 0.26, 0.1, l - 0.06, 0.03, 0x0c5a30, SHINY));
-  if (lit) p.push(...sitter(f - 1.85, 1.0, -0.46, band, HAIR[0], 0xc08a68, true));
   return { solid: p, glass: [] };
 }
 
@@ -387,7 +415,6 @@ function pumper(spec: VehicleSpec, lit: boolean): Parts {
   for (const z of [-0.95, 0.95]) p.push(tube([back + 0.3, 2.93, z], [x1 - 0.4, 2.93, z], 0.075, 0x15171a, TYRE));
   p.push(round(f - 0.62, 2.8, 0, 0.4, 0.08, W - 0.5, 0.02, BLACK), round(f - 0.62, 2.89, 0, 0.32, 0.13, W - 0.56, 0.04, 0x5c0d0b, SHINY));
   for (const x of [f - 1.35, f - 2.5]) p.push(round(x, 1.45, 0, 0.5, 0.5, W - 0.5, 0.08, 0x24262a, CLOTH), round(x - 0.28, 1.9, 0, 0.14, 0.6, W - 0.5, 0.06, 0x24262a, CLOTH));
-  if (lit) for (const z of [-0.65, 0.6]) p.push(...sitter(f - 1.32, 1.66, z, 0x1d2430, 0x8f1713, 0xc08a68, z < 0));
   void H;
   return { solid: p, glass };
 }
@@ -507,7 +534,13 @@ function fittings(kind: VehicleKind, paint: number, line: string | null): THREE.
 }
 
 /** `lit` turns the lights on: parked vehicles keep theirs off. */
-function body(kind: VehicleKind, paint: number, lit: boolean, line: string | null, spec: VehicleSpec): Parts {
+function body(kind: VehicleKind, paint: number, lit: boolean, line: string | null, spec: VehicleSpec, crew: Crew): Parts {
+  const b = shape(kind, paint, lit, line, spec);
+  if (crew !== 'none') b.solid.push(...seated(kind, paint, crew, line));
+  return b;
+}
+
+function shape(kind: VehicleKind, paint: number, lit: boolean, line: string | null, spec: VehicleSpec): Parts {
   if (kind === 'auto' || kind === 'taxi') return car(styleOf(kind, paint), PAINT[kind][Math.floor(paint / (kind === 'auto' ? STYLES.length : 1)) % PAINT[kind].length], spec, lit, kind === 'taxi');
   if (kind === 'colectivo') return bus(line, spec, lit);
   if (kind === 'ambulancia') return ambulance(paint, spec, lit);
@@ -575,7 +608,7 @@ function look(kind: VehicleKind, paint: number, lit: boolean, line: string | nul
   const make = (simple: boolean) => {
     coarse.on = simple;
     // A ridden bicycle has its wheels and cranks apart: see moving.
-    const b = body(kind, paint, lit, line, spec), ridden = kind === 'bici' && lit;
+    const b = body(kind, paint, lit, line, spec, lit ? 'all' : 'none'), ridden = kind === 'bici' && lit;
     if (kind === 'bici' && !lit) b.solid.push(...cranks().map((g) => g.rotateZ(-0.65).translate(CRANK.x, CRANK.y, 0)));
     const on = (ridden ? [] : wheels(kind, spec)).map((w) => wheelGeometry(w).translate(w.x + shift(kind), w.r, w.z));
     coarse.on = false;
@@ -666,7 +699,10 @@ export function destination(text: string): THREE.Mesh {
 /** The driven vehicle: separate wheels that spin and steer, a body that dives and leans. */
 export class Rig {
   readonly group = new THREE.Group();
-  private tilt = new THREE.Group();
+  /** The body and all that moves with it. */
+  readonly tilt = new THREE.Group();
+  /** Painted body, without the wheels. */
+  readonly hull: THREE.Mesh;
   private wheels: { steer: THREE.Group; spin: THREE.Mesh; w: Wheel }[] = [];
   private shell: THREE.BufferGeometry;
   private angle = 0;
@@ -676,12 +712,12 @@ export class Rig {
 
   constructor(private kind: VehicleKind, paint: number, line: string | null = null) {
     this.spec = specOf(kind, paint);
-    const b = body(kind, paint, true, line, this.spec);
+    const b = body(kind, paint, true, line, this.spec, 'driver');
     if (kind === 'bici') b.solid.push(...cranks().map((g) => g.rotateZ(-0.65).translate(CRANK.x, CRANK.y, 0)));
     this.shell = mergeGeometries(b.solid.map(flat));
     const lamps = this.shell.attributes.aSurf;
     for (let i = 0; i < lamps.count; i++) { const e = lamps.getZ(i); if (e === EMIT.headlight) lamps.setZ(i, EMIT.ownHead); else if (e === EMIT.tail) lamps.setZ(i, EMIT.ownTail); }
-    const m = new THREE.Mesh(this.shell, materials.vehicle);
+    const m = (this.hull = new THREE.Mesh(this.shell, materials.vehicle));
     m.castShadow = m.receiveShadow = true;
     this.tilt.add(m);
     if (b.glass.length) { const g = new THREE.Mesh(mergeGeometries(b.glass.map(flat)), materials.glass); g.name = 'glass'; this.tilt.add(g); }

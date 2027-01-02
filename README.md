@@ -26,6 +26,7 @@ npm run build    # site statique dans dist/
 | N | au volant : allumer ou éteindre les phares (ils s'allument seuls la nuit et sous la pluie) |
 | B | au volant d'une ambulance ou d'un camion de pompiers : gyrophare et sirène |
 | L | au volant d'un taxi : libre ou hors service |
+| V | passer de la vue à la troisième personne à la première, à pied comme au volant, et retour |
 | T | avancer l'heure de 2 h |
 | C | changer le temps qu'il fait |
 | G | qualité d'image : basse, moyenne, haute |
@@ -41,6 +42,14 @@ Au klaxon, ceux qui précèdent accélèrent jusqu'à la limite (60 km/h en aven
 Attendre à un arrêt fait venir un colectivo d'une des lignes qui le desservent. On y voyage assis, côté fenêtre ; la souris tourne la tête.
 
 Le temps change tout seul, toutes les deux à quatre minutes : beau temps, nuages, pluie, orage, puis pampero (vent froid du sud-ouest après l'orage) ou sudestada (vent du sud-est et longue pluie). La pluie mouille les rues, forme des flaques (surtout dans les caniveaux, le long des trottoirs) et réduit l'adhérence ; le vent penche les arbres et déporte surtout les deux-roues. Les éclairs sont supprimés si le système demande de réduire les animations.
+
+## Vue à la première personne
+
+V change de vue à pied, au volant, et comme client d'un taxi ou d'un colectivo. À pied, on voit son corps en baissant les yeux ; les touches de côté font alors marcher de côté. Au volant, la souris tourne la tête, la molette rapproche le regard, et les yeux reviennent vers la route quand on roule.
+
+Chaque véhicule a son habitacle (`src/interior/`), construit aux cotes de sa carrosserie : tableau de bord, aiguilles qui suivent la vitesse et le régime, écran avec le vrai plan des rues, radio, sièges, ceintures, portières, mains du joueur sur le volant ou le guidon. Les rétroviseurs montrent ce qui se passe derrière. La pluie ruisselle sur les vitres et les essuie-glaces la chassent ; un pare-brise abîmé se fend. Les matières (cuir, tissu, moquette, métal brossé, bois) sont calculées par le jeu. Une voiture sur deux environ roule avec un ou plusieurs passagers.
+
+Le détail n'existe que pour le véhicule où l'on est : environ 240 000 triangles, retirés en sortant. Les rétroviseurs se contentent d'une rue simplifiée (arbres et véhicules sommaires, seulement les passants de derrière), redessinée une image sur trois en qualité haute, une sur quatre sinon, et jamais quand on ne les regarde pas.
 
 ## Garages et banques
 
@@ -72,7 +81,7 @@ Le feu va **12 fois plus vite** que dans la réalité (`PACE` dans `fuels.ts`), 
 
 Un piéton heurté à plus de 18 km/h reste à terre. La part de ceux qui meurent suit une étude américaine (Tefft, AAA Foundation, 2011) : environ 10 % à 37 km/h, 50 % à 68, 75 % à 80. Une demi-minute à deux minutes plus tard selon les rues, une ambulance de la guardia la plus proche s'arrête, deux secouristes soignent le blessé et l'emportent sur un brancard. Les blessés graves meurent si personne n'arrive à temps. Les gens qui donnent du travail se relèvent toujours. La tenue des secouristes est **inventée**.
 
-Un délit ne compte que si un passant le voit : mettre le feu, renverser quelqu'un, prendre une voiture à son conducteur (sauf un taxi). Un passant voit à 42 m le jour et 24 m la nuit, jamais à travers un mur, et pas dans son dos quand l'acte est silencieux. Il téléphone pendant 7 secondes, sous une icône rouge ; s'il tombe avant la fin, la police ne sait rien. L'alerte a trois niveaux : calme, signalé, recherché. Elle baisse d'un niveau en 40 secondes à plus de 140 m, en 16 secondes dans une voiture que personne n'a vue. Il n'y a **pas encore de police** : l'alerte ne joue que sur les missions. Distances et durées **inventées**. Entre 21 h et 7 h, il y a moins de monde dehors, estimation aussi.
+Un délit ne compte que si un passant le voit : mettre le feu, renverser quelqu'un, prendre un véhicule à ses occupants. Le conducteur et tous les passagers sont alors jetés dehors, par la porte la plus proche, et chacun téléphone s'il en a le temps : voler un véhicule occupé se sait donc même dans une rue vide, en taxi comme en colectivo. Un passant voit à 42 m le jour et 24 m la nuit, jamais à travers un mur, et pas dans son dos quand l'acte est silencieux. Il téléphone pendant 7 secondes, sous une icône rouge ; s'il tombe avant la fin, la police ne sait rien. L'alerte a trois niveaux : calme, signalé, recherché. Elle baisse d'un niveau en 40 secondes à plus de 140 m, en 16 secondes dans une voiture que personne n'a vue. Il n'y a **pas encore de police** : l'alerte ne joue que sur les missions. Distances et durées **inventées**. Entre 21 h et 7 h, il y a moins de monde dehors, estimation aussi.
 
 ## Chauffeur de taxi
 
@@ -148,6 +157,7 @@ L'image est calculée à la résolution de la qualité choisie, puis agrandie à
 | Lampadaires | Position **inventée** ; lumière blanche, comme les LED de la Ville |
 | Modèles de véhicules | **Inventés**, sans marque ; cotes et masses plausibles |
 | Masse et résistance du mobilier, des arbres et des clôtures | Ordres de grandeur **estimés** par type d'objet (`src/world/stuff.ts`), pas des mesures faites à Almagro |
+| Habitacles, tableaux de bord, tenue et nombre des occupants | **Inventés**, sans marque ni modèle réel ; seul le plan des rues sur l'écran est réel |
 | Autres véhicules et passants | **Inventés** ; ils suivent les vrais sens uniques et les feux cartographiés, dont les durées sont inventées. Nombre de files : **estimé** d'après la largeur. Le Metrobús de l'avenida La Plata est réservé aux colectivos |
 | Clients de taxi | **Inventés** ; destinations réelles (carrefours, stations de subte, grands lieux du quartier), tarif officiel |
 | Textures, dessin des façades, vitrines, balcons | **Inventés** (générés par le jeu, pas de photos) |

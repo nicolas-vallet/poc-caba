@@ -17,8 +17,9 @@ export class Seat {
       this.eye.set(first + pane * (Math.floor((MY_SEAT[0] - first) / pane) + 0.42), BUS.floor + 1.18, MY_SEAT[1] - 0.12);
       this.yaw = 1.05;
     } else {
-      this.eye.set(-0.86, 1.15, 0.2);
-      this.yaw = 0.3;
+      // In the middle of the back seat: the driver on the left, the street between the head rests.
+      this.eye.set(-0.8, 1.19, 0.04);
+      this.yaw = -0.1;
     }
   }
 

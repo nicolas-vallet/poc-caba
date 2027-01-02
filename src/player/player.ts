@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { finish } from '../vehicles/shapes';
+import { ghost } from '../interior/kit';
 import { materials } from '../world/materials';
 import { bodyPieces, HIP, KNEE, Part, type Piece, SEGMENTS, SHOULDER } from './body';
 
@@ -19,6 +20,8 @@ export class Figure {
   protected knees: THREE.Group[] = [];
   protected arms: THREE.Group[] = [];
   protected torso = new THREE.Group();
+  private head: THREE.Mesh[] = [];
+  private trunk: THREE.Mesh[] = [];
 
   /** `gear` is added to the trunk, in place of the stripes of the shirt. */
   constructor(look: Look = LOOK, gear: THREE.BufferGeometry[] | null = null) {
@@ -27,9 +30,12 @@ export class Figure {
       const o = new THREE.Mesh(mergeGeometries(list).translate(0, -dy, -dz), materials.solid);
       o.castShadow = o.receiveShadow = true;
       parent.add(o);
+      return o;
     };
     const dress = (p: Piece) => finish(p.geo, look[p.part][0], [look[p.part][1], 0, 0]);
-    const trunk = pieces.filter((p) => p.limb === 0).map(dress);
+    // The head apart: one does not see one's own.
+    const all = pieces.filter((p) => p.limb === 0), up = (p: Piece) => { p.geo.computeBoundingBox(); return p.geo.boundingBox!.min.y > 1.49; };
+    const trunk = all.filter((p) => !up(p)).map(dress), head = all.filter(up).map(dress);
     // Sky-blue stripes of the shirt
     for (const g of gear ? [] : trunk.slice(0, 1)) {
       const at = g.attributes.position, c = g.attributes.color, blue = new THREE.Color(0x5b9bd5);
@@ -39,12 +45,13 @@ export class Figure {
       }
     }
     this.torso.position.y = HIP;
-    mesh(this.torso, [...trunk, ...(gear ?? []).map((g) => (trunk[0].index ? g : g.index ? g.toNonIndexed() : g))], HIP);
+    this.trunk.push(mesh(this.torso, [...trunk, ...(gear ?? []).map((g) => (trunk[0].index ? g : g.index ? g.toNonIndexed() : g))], HIP));
+    this.head.push(mesh(this.torso, head, HIP));
     this.group.add(this.torso);
     for (const side of [-1, 1] as const) {
       const arm = new THREE.Group(), leg = new THREE.Group(), knee = new THREE.Group();
       arm.position.set(0, SHOULDER - HIP, 0);
-      mesh(arm, pieces.filter((p) => p.limb === 2 && p.side === side).map(dress), SHOULDER);
+      this.trunk.push(mesh(arm, pieces.filter((p) => p.limb === 2 && p.side === side).map(dress), SHOULDER));
       this.torso.add(arm);
       this.arms.push(arm);
       const [thigh, shin, shoe] = pieces.filter((p) => p.limb === 1 && p.side === side).map(dress);
@@ -57,6 +64,18 @@ export class Figure {
       this.legs.push(leg);
       this.knees.push(knee);
     }
+  }
+
+  /** Seen through one's own eyes: no head, and no trunk or arms when others take their place. They still throw a shadow. */
+  own(head: boolean, trunk: boolean): void {
+    for (const m of this.head) m.material = head ? ghost : materials.solid;
+    for (const m of this.trunk) m.material = trunk ? ghost : materials.solid;
+  }
+
+  /** Where the eyes are, in the world. */
+  eyes(out: THREE.Vector3): THREE.Vector3 {
+    this.torso.updateWorldMatrix(true, false);
+    return out.set(0.1, 1.645 - HIP, 0).applyMatrix4(this.torso.matrixWorld);
   }
 
   walk(phase: number, amount: number, airborne: boolean): void {
@@ -112,6 +131,8 @@ export class Player {
   health = 1;
   /** Seconds left on the ground after a blow. */
   down = 0;
+  /** Through one's own eyes: the way one looks, whichever way one walks. */
+  facing: number | null = null;
   private slide = [0, 0];
   private vy = 0;
   private phase = 0;
@@ -132,8 +153,9 @@ export class Player {
     this.speed += ((want > 0.05 ? want * (run ? RUN : WALK) : 0) - this.speed) * Math.min(1, dt * 10);
     if (want > 0.05) {
       const d = Math.atan2(dir.z, dir.x) - this.heading;
-      this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 12);
-    }
+      if (this.facing === null) this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 12);
+      else { this.speed *= Math.max(0, Math.cos(d)); this.heading += d; } // no wide turns when stepping back or aside
+    } else if (this.facing !== null && this.speed < 0.1) this.heading = this.facing;
     const ox = this.x, oz = this.z;
     this.x += this.slide[0] * dt;
     this.z += this.slide[1] * dt;
@@ -150,7 +172,8 @@ export class Player {
       this.y += this.vy * dt;
     }
     if (this.y <= floor) { this.y += (floor - this.y) * Math.min(1, dt * 18); if (floor - this.y < 0.005) this.y = floor; this.vy = 0; }
-    this.phase += this.speed * dt * (this.speed > 3 ? 2.1 : 3.1);
+    const back = this.facing !== null && Math.cos(this.heading - this.facing) < -0.2 ? -1 : 1;
+    this.phase += back * this.speed * dt * (this.speed > 3 ? 2.1 : 3.1);
   }
 
   /** Hit by something at `speed` m/s, and thrown with the velocity (vx, vz). */
@@ -169,7 +192,7 @@ export class Player {
     g.position.set(this.x, this.y, this.z);
     // Falls on the back, gets up at the end.
     const lie = this.down > 0 ? Math.min(1, this.down * 2) : 0;
-    g.rotation.set(0, -this.heading, (lie * Math.PI) / 2, 'YXZ');
+    g.rotation.set(0, -(this.down > 0 ? this.heading : this.facing ?? this.heading), (lie * Math.PI) / 2, 'YXZ');
     g.position.y += lie * 0.14;
     this.figure.walk(this.phase, Math.min(1, this.speed / 4 + (this.speed > 0.2 ? 0.25 : 0)), this.vy > 0.5);
   }

@@ -139,6 +139,86 @@ const SURFACES = {
       rough = .96; ao = mix(smoothstep(.9, .2, k.x) * .5 + .5, 1., bare);
       return (1. - k.x) * .02 * (1. - bare) + mid * .01 + fine * .001;
     }`],
+  // Inside of vehicles. Their colour is a tint to multiply, and they are small enough at 512 pixels.
+  /** 30 cm of grained leather: pebbles, creases, a few pores. */
+  leather: [0.3, `
+    float surface(vec2 uv, out vec3 c, out float rough, out float ao) {
+      uv = fract(uv);
+      vec2 w = uv + (vec2(fbm(uv, 16.), fbm(uv + .5, 16.)) - .5) * .02;
+      vec3 k = cells(w, 72.), k2 = cells(w + .3, 19.);
+      float pebble = smoothstep(.0, .32, k.y), crease = smoothstep(.0, .05, k2.y), big = fbm(uv, 5.);
+      c = vec3((.74 + .2 * pebble + .08 * k.z) * mix(.9, 1., crease) * (.9 + .2 * big));
+      rough = .62 - .16 * pebble + .1 * big; ao = mix(.6, 1., pebble);
+      return pebble * .00032 + crease * .0002 + big * .0008;
+    }`, 512],
+  /** 16 cm of moulded soft plastic with a fine grain. */
+  soft: [0.16, `
+    float surface(vec2 uv, out vec3 c, out float rough, out float ao) {
+      uv = fract(uv);
+      vec3 k = cells(uv, 110.); float grain = smoothstep(.02, .4, k.y), big = fbm(uv, 6.);
+      c = vec3(.84 + .1 * grain + .08 * (big - .5)); rough = .74 - .12 * grain; ao = mix(.75, 1., grain);
+      return grain * .00016;
+    }`, 512],
+  /** 10 cm of woven cloth, 2 mm threads, with flecks. */
+  fabric: [0.1, `
+    float surface(vec2 uv, out vec3 c, out float rough, out float ao) {
+      uv = fract(uv);
+      vec2 p = uv * 48., i = floor(p), f = fract(p) - .5; float over = mod(i.x + i.y, 2.);
+      vec2 q = over > .5 ? f : f.yx;
+      float thread = sqrt(max(0., 1. - q.y * q.y * 3.6)) * (.72 + .28 * cos(q.x * 3.14159));
+      float twist = .5 + .5 * sin((q.x + q.y * 1.4) * 38.), id = h21(i), id2 = h21(vec2(over > .5 ? i.y : i.x, over * 7. + 3.));
+      c = vec3((.5 + .42 * thread) * (.84 + .18 * twist) * (.84 + .28 * id2) * (.9 + .2 * id)); c += .16 * step(.965, id);
+      rough = .96; ao = .5 + .5 * thread;
+      return thread * .0005 + twist * .00005;
+    }`, 512],
+  /** 24 cm of needle-felt carpet. */
+  carpet: [0.24, `
+    float surface(vec2 uv, out vec3 c, out float rough, out float ao) {
+      uv = fract(uv);
+      float a = vn(uv * 128. + fbm(uv, 32.) * 3., 128.), b = fbm(uv + .3, 48.), big = fbm(uv, 4.); vec3 k = cells(uv, 90.);
+      float h = a * .4 + b * .4 + smoothstep(.6, .1, k.x) * .4;
+      c = vec3((.45 + .6 * h) * (.85 + .3 * big) * (.88 + .24 * k.z)); rough = .98; ao = .5 + .5 * h;
+      return h * .0016;
+    }`, 512],
+  /** 30 cm of brushed metal: fine lines along u. */
+  brushed: [0.3, `
+    float line(vec2 uv, float n, float s) { float y = uv.y * n, i = floor(y), x = uv.x * 4., j = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+      float a = mix(h21(vec2(mod(j, 4.), mod(i, n) + s)), h21(vec2(mod(j + 1., 4.), mod(i, n) + s)), f), b = mix(h21(vec2(mod(j, 4.), mod(i + 1., n) + s)), h21(vec2(mod(j + 1., 4.), mod(i + 1., n) + s)), f);
+      return mix(a, b, fract(y)); }
+    float surface(vec2 uv, out vec3 c, out float rough, out float ao) {
+      uv = fract(uv);
+      float l = line(uv, 256., 0.) * .5 + line(uv, 128., 9.) * .3 + line(uv, 31., 17.) * .2;
+      c = vec3(.78 + .24 * l); rough = .3 + .16 * l; ao = 1.;
+      return l * .00004;
+    }`, 512],
+  /** 10 cm of knitted headlining. */
+  knit: [0.1, `
+    float surface(vec2 uv, out vec3 c, out float rough, out float ao) {
+      uv = fract(uv);
+      vec2 p = uv * 64.; p.y += .5 * mod(floor(p.x), 2.); vec2 i = vec2(mod(floor(p.x), 64.), mod(floor(p.y), 64.)), f = fract(p) - .5;
+      float loop_ = smoothstep(.55, .1, length(f * vec2(1., .8))), fine = fbm(uv, 64.);
+      c = vec3((.78 + .18 * loop_) * (.92 + .16 * fine)); rough = .97; ao = .7 + .3 * loop_;
+      return loop_ * .00022;
+    }`, 512],
+  /** 20 cm of studded rubber flooring. */
+  rubber: [0.2, `
+    float surface(vec2 uv, out vec3 c, out float rough, out float ao) {
+      uv = fract(uv);
+      vec2 f = fract(uv * 8.) - .5; float d = length(f), stud = smoothstep(.36, .29, d), fine = fbm(uv, 64.), big = fbm(uv + .4, 4.);
+      c = vec3((.62 + .2 * stud + .2 * fine) * (.8 + .4 * big)); c = mix(c, vec3(1.2, 1.1, .95), .16 * smoothstep(.55, .7, big + .2 * fine) * (1. - stud));
+      rough = .88 - .16 * stud; ao = mix(.65, 1., max(stud, smoothstep(.36, .5, d)));
+      return stud * .0011 + fine * .0001;
+    }`, 512],
+  /** 50 cm of varnished wood veneer: the only one with a colour of its own. */
+  wood: [0.5, `
+    float surface(vec2 uv, out vec3 c, out float rough, out float ao) {
+      uv = fract(uv);
+      float warp = fbm(uv, 3.) * 1.6 + .12 * sin(uv.x * 6.2832), ring = .5 + .5 * sin((uv.y * 9. + warp) * 6.2832);
+      vec2 p = uv * vec2(24., 384.); float pore = mix(h21(vec2(mod(floor(p.x), 24.), mod(floor(p.y), 384.))), h21(vec2(mod(floor(p.x) + 1., 24.), mod(floor(p.y), 384.))), fract(p.x));
+      c = mix(vec3(.2, .075, .025), vec3(.46, .215, .085), ring * .65 + .25 * fbm(uv + .2, 12.)) * (.72 + .34 * pore);
+      rough = .2; ao = 1.;
+      return pore * .00002;
+    }`, 512],
 } as const;
 
 export type SurfaceName = keyof typeof SURFACES;
@@ -146,7 +226,7 @@ export type SurfaceName = keyof typeof SURFACES;
 /** Size in metres covered by one repeat of each texture. */
 export const METRES = Object.fromEntries(Object.entries(SURFACES).map(([k, v]) => [k, v[0]])) as Record<SurfaceName, number>;
 
-export function forge(renderer: THREE.WebGLRenderer, size: number): Record<SurfaceName, Surface> {
+export function forge(renderer: THREE.WebGLRenderer, wanted: number): Record<SurfaceName, Surface> {
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   quad.frustumCulled = false;
@@ -154,7 +234,8 @@ export function forge(renderer: THREE.WebGLRenderer, size: number): Record<Surfa
   const before = renderer.getRenderTarget(), tone = renderer.toneMapping;
   renderer.toneMapping = THREE.NoToneMapping;
   const res = {} as Record<SurfaceName, Surface>;
-  for (const [name, [metres, code]] of Object.entries(SURFACES)) {
+  for (const [name, [metres, code, fixed]] of Object.entries(SURFACES) as [string, readonly [number, string, number?]][]) {
+    const size = fixed ?? wanted;
     const mat = new THREE.ShaderMaterial({
       uniforms: { uPass: { value: 0 }, uTexel: { value: 1 / size } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
