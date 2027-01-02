@@ -30,9 +30,11 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .4em; margin-right:
 #cash { margin-top: 4px; color: var(--sun); }
 #health { position: absolute; left: 50px; bottom: 218px; width: 130px; }
 meter { height: 10px; }
-#choice { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
-#choice button { min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
-#choice button:hover, #choice button:focus-visible { background: #3c4753; }
+#choice, #bank { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
+#choice button, #bank button { min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--ink); background: #2a323b; border: 0; border-radius: 6px; cursor: pointer; }
+#choice button:hover, #choice button:focus-visible, #bank button:hover, #bank button:focus-visible { background: #3c4753; }
+#bank { flex-wrap: wrap; width: min(780px, calc(100vw - 40px)); }
+#bank p { flex-basis: 100%; margin: 0; }
 #hint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); padding: 8px 14px; background: #11161cd9; border-radius: 6px; }
 #hint:empty { display: none; }
 
@@ -41,8 +43,8 @@ meter { height: 10px; }
 #mission strong { font-size: 18px; }
 #left { margin-top: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #left.short { color: #ff7a66; }
-#load { margin-top: 6px; font-size: 14px; }
-#cargo { display: block; width: 100%; margin-top: 2px; }
+#load, #notice { margin-top: 6px; font-size: 14px; }
+#cargo, #doubt { display: block; width: 100%; margin-top: 2px; }
 #speech, #failed { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); width: min(620px, calc(100vw - 40px)); padding: 14px 20px 16px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
 #speaker { color: var(--sun); }
 #speech p, #failed p { margin: 4px 0 8px; }

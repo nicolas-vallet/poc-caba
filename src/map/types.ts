@@ -76,6 +76,9 @@ export interface HospitalData {
 /** A station of the fire brigade, which may be outside the zone. */
 export interface Station { name: string; address: string; x: number; z: number }
 
+/** A bank or a car workshop. Name and address are real, the exact door is an estimate. */
+export interface Service { kind: 'bank' | 'garage'; name: string; address: string; x: number; z: number }
+
 export interface MapIndex {
   name: string;
   release: string;

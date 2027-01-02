@@ -4,7 +4,7 @@ import { RoadNetwork } from '../src/map/roads';
 import type { MapIndex, TileData } from '../src/map/types';
 import { BusNetwork } from '../src/vehicles/buses';
 import { Fleet, Vehicle } from '../src/vehicles/fleet';
-import { along, type Edge, StreetGraph } from '../src/vehicles/graph';
+import { along, type Edge, progress, StreetGraph } from '../src/vehicles/graph';
 import { Traffic } from '../src/vehicles/traffic';
 import { CollisionWorld } from '../src/world/collision';
 import type { City } from '../src/world/city';
@@ -53,7 +53,7 @@ function run({ graph, fleet, traffic }: ReturnType<typeof town>, seconds: number
     fleet.simulate(null, DT / 2);
     each(n);
     for (const v of traffic.cars) {
-      const d = v.driver!, node = graph.nodes[d.edge.to], line = d.edge.length - d.s - node.half - 3.2 - v.spec.length / 2, b = was.get(v);
+      const d = v.driver!, node = graph.nodes[d.edge.to], line = graph.line(d.edge) + 1 - progress(d.edge.pts, v.x, v.z) - v.spec.length / 2, b = was.get(v);
       if (b && b.edge !== d.edge) s.streets++;
       if (b && b.edge === d.edge && b.line > 0 && line <= 0 && node.signal && node.out.length > 2) {
         s.crossings++;

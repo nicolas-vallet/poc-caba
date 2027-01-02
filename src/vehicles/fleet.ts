@@ -247,6 +247,25 @@ export class Fleet {
       for (const c of o ? strip(o, level) : []) c.removeFromParent();
   }
 
+  /** Makes a vehicle as good as new. What it carried inside has to get back in: see Rig.seat and Rig.passenger. */
+  repair(v: Vehicle): void {
+    v.damage.mend();
+    v.burnt = v.sunk = 0;
+    const old = v.mesh;
+    v.mesh = parkedMesh(v.kind, v.paint, v.lit, v.line);
+    v.mesh.visible = old.visible;
+    this.group.remove(old);
+    this.group.add(v.mesh);
+    if ((old.userData as Look).own) { old.userData.near.dispose(); old.userData.far.dispose(); }
+    if (v.rig) {
+      this.group.remove(v.rig.group);
+      v.rig.dispose();
+      v.rig = new Rig(v.kind, v.paint, v.line);
+      this.group.add(v.rig.group);
+    }
+    v.place(this.city.height(v.x, v.z));
+  }
+
   /** Shows new dents on the model. */
   private wound(v: Vehicle, dents: readonly Dent[]): void {
     const own = v.mesh.userData as Look;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { inPoly, inRing } from '../map/geo';
 import { type Road, RoadNetwork } from '../map/roads';
-import type { MapIndex, RoadTuple, Station, TileData } from '../map/types';
+import type { MapIndex, RoadTuple, Service, Station, TileData } from '../map/types';
 import type { BusData } from '../vehicles/buses';
 import { CollisionWorld } from './collision';
 import { type Prop, Props } from './props';
@@ -20,6 +20,7 @@ export class City {
   readonly props = new Props(this);
   onLoad: (key: string, i: number, j: number, roads: Road[]) => void = () => {};
   onSignal: (x: number, z: number) => void = () => {};
+  onZebra: (x: number, z: number) => void = () => {};
   onDrop: (key: string) => void = () => {};
   private tiles = new Map<string, Tile>();
   private known: Set<string>;
@@ -31,7 +32,7 @@ export class City {
   detail = 60;
   private roadsIn = new Map<string, Road[]>();
 
-  private constructor(readonly index: MapIndex, readonly net: RoadNetwork, readonly buses: BusData, readonly stations: Station[], private base: string) {
+  private constructor(readonly index: MapIndex, readonly net: RoadNetwork, readonly buses: BusData, readonly stations: Station[], readonly services: Service[], private base: string) {
     this.streetMap = new StreetMap(index.tile);
     this.known = new Set(index.tiles.map(([i, j]) => `${i}_${j}`));
     for (const r of net.roads) {
@@ -56,8 +57,8 @@ export class City {
       if (!r.ok) throw new Error(`${f} : ${r.status}`);
       return r.json();
     };
-    const [index, roads, buses, stations] = await Promise.all([get('index.json') as Promise<MapIndex>, get('roads.json') as Promise<RoadTuple[]>, get('buses.json') as Promise<BusData>, get('stations.json') as Promise<Station[]>]);
-    return new City(index, new RoadNetwork(roads), buses, stations, base);
+    const [index, roads, buses, stations, services] = await Promise.all([get('index.json') as Promise<MapIndex>, get('roads.json') as Promise<RoadTuple[]>, get('buses.json') as Promise<BusData>, get('stations.json') as Promise<Station[]>, get('services.json') as Promise<Service[]>]);
+    return new City(index, new RoadNetwork(roads), buses, stations, services, base);
   }
 
   private key(x: number, z: number): string {
@@ -98,6 +99,7 @@ export class City {
       this.lampMap.dirty = this.streetMap.dirty = true;
       this.onLoad(key, i, j, roads);
       for (const f of data.f ?? []) if (f[3] === 'light') this.onSignal(i * this.index.tile + f[0] / 100, j * this.index.tile + f[1] / 100);
+      for (const [a, b] of data.x ?? []) this.onZebra(i * this.index.tile + a / 100, j * this.index.tile + b / 100);
     }
     for (const t of this.tiles.values()) {
       const close = this.distance(t.i, t.j, x, z) < this.detail;

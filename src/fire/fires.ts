@@ -91,6 +91,8 @@ export class Fires {
   constructor(private place: Surroundings, private random: () => number = Math.random) {}
 
   burning(id: object): Fire | null { return this.list.find((f) => f.fuel.id === id) ?? null; }
+  /** The vehicle is as good as new: it may burn again. */
+  mend(v: Vehicle): void { this.done.delete(v); this.fuels.delete(v); this.heat.delete(v); this.hot.delete(v); this.leaks.delete(v); }
   isBurnt(id: object): boolean { return this.done.has(id); }
   /** An engine about to burst into flames. */
   smoulders(v: Vehicle): boolean { return this.hot.has(v); }

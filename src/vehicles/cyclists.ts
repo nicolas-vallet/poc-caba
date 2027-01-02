@@ -188,7 +188,7 @@ export class Cyclists {
   launch(e: Edge, s: number): Cyclist | null {
     const [from, to] = this.span(e), p = along(e.pts, s, bikeOffset(e));
     if (s < from || s > to - 12 || [...this.fleet.all].some((v) => Math.abs(v.x - p.x) < 9 && Math.abs(v.z - p.z) < 9 && v.distance(p.x, p.z) < (v.spec.leans ? 3 : 0.9))) return null;
-    const driver = newDriver(e, null, s, 0, 1, 0), v = new Vehicle('bici', Math.floor(this.random() * paintCount('bici')), p.x, p.z, p.angle, true);
+    const driver = newDriver(e, s, 0, 1, 0), v = new Vehicle('bici', Math.floor(this.random() * paintCount('bici')), p.x, p.z, p.angle, true);
     v.driver = driver;
     v.mesh.rotation.order = 'YXZ';
     const c: Cyclist = {
@@ -307,6 +307,7 @@ export class Cyclists {
     if (soft && d.nudge > 0) want = Math.min(want, 1.2); // pushes it aside
     else if (gap < Infinity) slow(0, gap - 0.7);
     c.stop = held ? 'light' : gap < 3 ? 'ahead' : null;
+    d.ahead = c.stop === 'ahead' ? front ?? null : null;
     c.hush -= dt;
     if (someone && gap < 6 && c.hush < 0) { c.hush = 4 + this.random() * 4; this.onBell(v); }
 
@@ -325,9 +326,9 @@ export class Cyclists {
       d.waited = 0;
     }
 
-    // Stands in the way of another who waits for it: walks the bicycle backwards.
+    // Stands in the way of another who waits for it, a car even: walks the bicycle backwards.
     const behind = this.place(c, c.at - 1.5);
-    const yields = c.at > 2 && d.waited > 1.5 && close.some((o) => o.id < v.id && mate(o) && o.driver!.waited > 1 && o.distance(v.x, v.z) < 2.6) && close.every((o) => o.distance(behind.x, behind.z) > 0.35);
+    const yields = c.at > 2 && d.waited > 1.5 && close.some((o) => (o.id < v.id && mate(o) && o.driver!.waited > 1 && o.distance(v.x, v.z) < 2.6) || (d.waited > 3 && o === front && o.driver?.ahead === v && o.driver.waited > 2)) && close.every((o) => o.distance(behind.x, behind.z) > 0.35);
     d.back = yields ? 0.8 : d.back - dt;
 
     let speed = Math.max(0, v.speed);

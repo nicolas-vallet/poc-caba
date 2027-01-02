@@ -28,6 +28,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import substring, unary_union
 
 import fire_stations
+import services
 from decor import Decor
 from hospitals import Hospitals
 
@@ -931,3 +932,4 @@ if __name__ == "__main__":
     a = ap.parse_args()
     Builder(a.area, a.raw, a.city).write(a.out)
     fire_stations.write(a.city / "stations.csv", a.out)
+    services.write(a.raw / "place.geojson", a.out)
