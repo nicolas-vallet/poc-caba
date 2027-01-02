@@ -500,30 +500,22 @@ export function behind(k: Kit, c: Cab, t: Trim): void {
   k.add('knit', pipe([[tail, side + 0.02, -top], [tail - 0.004, roof - 0.012, 0], [tail, side + 0.02, top]], 0.02, 24, 8), t.roof);
 }
 
-/** Things that hang, and the housing of the mirror. Returns where its glass goes. */
-export function hanging(k: Kit, c: Cab, kind: string, paint: number): THREE.Matrix4 | null {
-  if (c.kind === 'bus') return null;
-  const x = c.head[0] + (c.kind === 'car' ? 0.1 : -0.08), y = c.head[1] - (c.kind === 'car' ? 0.065 : 0.2), m = face(x, y, 0.005, -0.08, -0.42);
+/** How far forward the mirror sits: its far end, turned towards the windscreen, stays on this side of the glass. */
+const mirrorAt = (c: Cab) => c.head[0] - 0.055 + (0.05 * (c.front[0] - c.head[0])) / (c.head[1] - c.front[1]);
+
+/** Where the string of what hangs is tied: under the mirror, or from the painted board above the windscreen where there is none. */
+export const hook = (c: Cab): P3 => (c.kind === 'car' ? [mirrorAt(c) - 0.012, c.head[1] - 0.121, -0.05] : [c.head[0] - 0.085, c.head[1] - (c.kind === 'bus' ? 0.145 : 0.105), -0.2]);
+
+/** Housing of the mirror inside, which only cars have. Returns where its glass goes. */
+export function housing(k: Kit, c: Cab): THREE.Matrix4 | null {
   if (c.kind !== 'car') return null;
+  const x = mirrorAt(c), y = c.head[1] - 0.085, m = face(x, y, -0.045, -0.08, -0.42);
   k.at(m, () => {
     k.add('soft', pad(0.034, 0.072, 0.245, 5).rotateY(Math.PI / 2).translate(0, 0, -0.016), 0x17181a);
     k.add('plain', slab(0.02, 0.008, 0.01, 0.003, 0, -0.038, -0.008), 0x25282b, [0.4, 0]);
     k.add('soft', ball([0.014, 0.014, 0.014], 0, 0.006, -0.038), 0x1c1e20);
   });
-  k.add('soft', pipe([[x + 0.035, y + 0.005, 0.005], [x + 0.06, y + 0.045, 0.002], [x + 0.03, y + 0.1, 0]], 0.009, 16, 10), 0x1c1e20);
-  // Something swings under it: pine tree, rosary, or a pair of dice
-  const pick = kind === 'taxi' ? 1 : paint % 4, hx = x - 0.012, hy = y - 0.036, hz = 0.0;
-  if (pick === 0) {
-    k.add('fabric', rod([hx, hy, hz], [hx, hy - 0.05, hz], 0.0008, 0.0008, 5), 0xdddddd);
-    k.at(face(hx, hy - 0.088, hz, 0, -0.3), () => { for (let i = 0; i < 3; i++) k.add('soft', new THREE.ConeGeometry(0.022 - i * 0.004, 0.032, 3).scale(1, 1, 0.1).translate(0, -0.014 + i * 0.019, 0), 0x1f7a3c); k.add('soft', slab(0.007, 0.014, 0.002, 0.0005, 0, -0.036, 0), 0x6b4a2a); });
-  } else if (pick === 1) {
-    const loop: P3[] = Array.from({ length: 27 }, (_, i) => { const a = (i / 27) * Math.PI * 2; return [hx, hy - 0.045 + Math.cos(a) * 0.045, hz + Math.sin(a) * 0.017]; });
-    for (const p of loop) k.add('plain', ball([0.0026, 0.0026, 0.0026], ...p), 0x5b8fd0, [0.15, 0]);
-    for (let i = 0; i < 4; i++) k.add('plain', ball([0.0026, 0.0026, 0.0026], hx, hy - 0.097 - i * 0.007, hz), 0xf0f0ec, [0.15, 0]);
-    k.add('plain', slab(0.0025, 0.026, 0.004, 0.001, hx, hy - 0.137, hz), 0xd8dde0, CHROME); k.add('plain', slab(0.0025, 0.004, 0.016, 0.001, hx, hy - 0.131, hz), 0xd8dde0, CHROME);
-  } else if (pick === 2) {
-    for (const s of [-1, 1]) { k.add('fabric', rod([hx, hy, hz], [hx, hy - 0.06 - s * 0.012, hz + s * 0.014], 0.0008, 0.0008, 5), 0xdddddd); k.at(place(hx, hy - 0.077 - s * 0.012, hz + s * 0.016, 0.3 * s, 0.6, 0.2), () => { k.add('soft', slab(0.03, 0.03, 0.03, 0.005), 0xf1f1ee); for (const [a, b] of [[-1, -1], [1, 1], [0, 0], [1, -1], [-1, 1]]) { k.add('plain', ball([0.0008, 0.0026, 0.0026], -0.015, a * 0.008, b * 0.008), 0x111111, [0.4, 0]); k.add('plain', ball([0.0026, 0.0026, 0.0008], a * 0.008, b * 0.008, 0.015), 0x111111, [0.4, 0]); } }); }
-  }
+  k.add('soft', pipe([[x + 0.035, y + 0.005, -0.045], [x + 0.045, y + 0.045, -0.046], [x + 0.03, y + 0.12, -0.048]], 0.009, 16, 10), 0x1c1e20);
   return m;
 }
 

@@ -1,24 +1,28 @@
 import * as THREE from 'three';
 import { world } from '../world/materials';
 import type { P3 } from './kit';
+import { Run } from './sway';
 
 /** What moves over the panes: shared by all of them. */
 export const pane = {
-  /** Rain on the glass, 0 … 1, speed of the vehicle, m/s, and light of the day. */
-  uRain: { value: 0 }, uSpeed: { value: 0 }, uDay: { value: 1 },
+  /** Rain on the glass, 0 … 1, and light of the day. */
+  uRain: { value: 0 }, uDay: { value: 1 },
   /** Seconds of wiping so far, for the whole turn, and place of both pivots in the pane. */
   uWipe: { value: 0 }, uTurn: { value: 1.3 }, uArms: { value: new THREE.Vector4() }, uReach: { value: new THREE.Vector3(0.1, 0.5, 1.65) },
   /** Cracks: where the blow landed, and how bad. */
   uCrack: { value: new THREE.Vector3() },
 };
 
-const make = (wipes: boolean) => new THREE.ShaderMaterial({
+/** Water that runs on the windscreen, on both sides, and behind. */
+export const runs = { front: new Run(), side: new Run(), rear: new Run() };
+
+const make = (run: Run, wipes = false) => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  uniforms: { ...pane, uNight: world.uNight, uTime: world.uTime, uLampMap: world.uLampMap, uLampArea: world.uLampArea, uSkyLow: world.uSkyLow, uSkyTop: world.uSkyTop },
+  uniforms: { ...pane, uSlide: { value: run.slide }, uPull: { value: run.pull }, uNight: world.uNight, uLampMap: world.uLampMap, uLampArea: world.uLampArea, uSkyLow: world.uSkyLow, uSkyTop: world.uSkyTop },
   vertexShader: 'varying vec2 vUv; varying vec3 vWorld; void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
   fragmentShader: /* glsl */ `
     varying vec2 vUv; varying vec3 vWorld;
-    uniform float uRain, uSpeed, uDay, uWipe, uTurn, uNight, uTime; uniform vec4 uArms; uniform vec3 uReach, uCrack, uSkyLow, uSkyTop, uLampArea; uniform sampler2D uLampMap;
+    uniform float uRain, uDay, uWipe, uTurn, uNight; uniform vec4 uArms; uniform vec3 uReach, uCrack, uSkyLow, uSkyTop, uLampArea; uniform sampler2D uLampMap; uniform vec4 uSlide; uniform vec2 uPull;
     vec3 hash(vec2 p) { vec3 a = fract(vec3(p.xyx) * vec3(.1031, .103, .0973)); a += dot(a, a.yxz + 33.33); return fract((a.xxy + a.yzz) * a.zyx); }
     /** Seconds since a blade went over this point, or a lot. */
     float wiped(vec2 p) {
@@ -34,14 +38,16 @@ const make = (wipes: boolean) => new THREE.ShaderMaterial({
       return best;
     }
     /** Drops of one size: slope of the water, and how much there is. */
-    vec3 drops(vec2 p, float size, float share, float age, float run) {
-      vec2 q = p / size; float col = floor(q.x);
-      q.y += run * (.4 + hash(vec2(col, 3.)).x); // those that run down, or up in the wind
+    vec3 drops(vec2 p, float size, float share, float age, vec2 run) {
+      vec2 q = (p - vec2(run.x, 0.)) / size; float col = floor(q.x);
+      q.y -= run.y / size * (.4 + hash(vec2(col, 3.)).x); // not all at the same speed
       vec2 i = floor(q), f = fract(q) - .5; vec3 h = hash(i + 17.);
       // Each place gets its drop some time after the blade.
       float born = h.z / max(.02, share), old = ${wipes ? 'min(age, 30.)' : '30.'};
       if (h.z > share * 1.6 || old < born * 1.1) return vec3(0.);
-      vec2 o = (h.xy - .5) * .5, d = (f - o) * vec2(1., run > 0. ? .72 : .9); float r = (.12 + .26 * fract(h.x * 7.)) * min(1., (old - born) * 2. + .4), l = length(d);
+      // Pulled out of round by the weight, the wind and the bends.
+      float pull = length(uPull); vec2 o = (h.xy - .5) * .5, d = f - o, to = uPull / max(pull, .001);
+      d -= to * dot(d, to) * .42 * pull; d += to * pull * .12 * (1. - 4. * dot(d, d)); float r = (.12 + .26 * fract(h.x * 7.)) * min(1., (old - born) * 2. + .4), l = length(d);
       float m = smoothstep(r, r * .8, l);
       return vec3(d / r, 1.) * m;
     }
@@ -51,9 +57,9 @@ const make = (wipes: boolean) => new THREE.ShaderMaterial({
       vec3 lamp = texture2D(uLampMap, (vWorld.xz - uLampArea.xy) / uLampArea.z + .5).rgb; lamp *= lamp * uNight;
       if (uRain > .004) {
         float share = min(1., uRain * 1.3);
-        vec3 w = drops(vUv, .011, share, age, 0.);
-        if (w.z < .5) w = drops(vUv + .37, .006, share, age * 1.4, 0.);
-        if (w.z < .5) w = drops(vUv + .71, .021, share * .5, age * .7, uTime * ${wipes ? '(uSpeed > 9. ? .5 : -.35)' : '-.5'});
+        vec3 w = drops(vUv, .011, share, age, uSlide.zw);
+        if (w.z < .5) w = drops(vUv + .37, .006, share, age * 1.4, vec2(0.));
+        if (w.z < .5) w = drops(vUv + .71, .021, share * .5, age * .7, uSlide.xy);
         if (w.z > 0.) {
           // A drop is a lens: the street hangs upside down in it, sky below and ground above.
           float turn = smoothstep(-.75, .6, w.y);
@@ -79,9 +85,10 @@ const make = (wipes: boolean) => new THREE.ShaderMaterial({
       #include <colorspace_fragment>
     }`,
 });
-let front: THREE.Material | null = null, side: THREE.Material | null = null;
-export const windscreen = () => (front ??= make(true));
-export const window_ = () => (side ??= make(false));
+let front: THREE.Material | null = null, side: THREE.Material | null = null, rear: THREE.Material | null = null;
+export const windscreen = () => (front ??= make(runs.front, true));
+export const window_ = () => (side ??= make(runs.side));
+export const rearWindow = () => (rear ??= make(runs.rear));
 
 /** A flat pane through four corners: bottom left, bottom right, top right, top left. Its uv are metres from the middle of the lower edge. */
 export function paneOf(a: P3, b: P3, c: P3, d: P3): THREE.BufferGeometry {
