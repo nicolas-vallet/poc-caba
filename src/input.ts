@@ -6,6 +6,8 @@ export class Input {
   private dy = 0;
   private wheel = 0;
   private dragging = false;
+  /** Left button down while the mouse looks around. */
+  firing = false;
 
   constructor(el: HTMLElement) {
     addEventListener('keydown', (e) => {
@@ -15,13 +17,14 @@ export class Input {
       this.down.add(e.code);
     });
     addEventListener('keyup', (e) => this.down.delete(e.code));
-    addEventListener('blur', () => this.down.clear());
+    addEventListener('blur', () => { this.down.clear(); this.firing = false; });
     el.addEventListener('pointerdown', (e) => {
       this.dragging = true;
+      this.firing = e.button === 0 && (document.pointerLockElement === el || e.pointerType !== 'mouse');
       if (e.pointerType === 'mouse' && !document.pointerLockElement)
         try { void Promise.resolve(el.requestPointerLock()).catch(() => {}); } catch { /* dragging still works */ }
     });
-    addEventListener('pointerup', () => (this.dragging = false));
+    addEventListener('pointerup', () => (this.dragging = this.firing = false));
     addEventListener('pointermove', (e) => {
       if (!this.dragging && document.pointerLockElement !== el) return;
       this.dx += e.movementX;

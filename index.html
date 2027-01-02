@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>GTA CABA : Almagro</title>
-<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in first or third person or drive a car, taxi, bicycle, motorbike, truck, bus or ambulance, past the real hospitals, squares and street furniture, with a minimap, a full map, a day and night cycle and changing weather (rain, storms, wind). First-person view at the wheel with detailed interiors: working dials, mirrors, wipers and a map on the dashboard. Work as a taxi driver: pick up clients who hail, follow the route, get paid by the real Buenos Aires meter fares. Play missions for the shady people of the neighbourhood, with a story: a fragile delivery by truck, a car to follow, a pick-up to burn at night. People who see a crime call the police, and ambulances pick up those who are run over. Sound the horn to hurry the traffic. Knock over street furniture that tips, breaks and spills. Crashed vehicles catch fire, fires spread, and fire engines from the real stations put them out. GTA-like, city explorer.">
+<meta name="claude:search" content="A 3D open-world browser game set in the real streets of Almagro, Buenos Aires. Walk around in first or third person or drive a car, taxi, bicycle, motorbike, truck, bus or ambulance, past the real hospitals, squares and street furniture, with a minimap, a full map, a day and night cycle and changing weather (rain, storms, wind). First-person view at the wheel with detailed interiors: working dials, mirrors, wipers and a map on the dashboard. Work as a taxi driver: pick up clients who hail, follow the route, get paid by the real Buenos Aires meter fares. Work as a firefighter, a paramedic or a police officer: drive to the call, hold the hose, look after the victims and take them to hospital, chase suspects on foot or by car and bring them to the police station. Play missions for the shady people of the neighbourhood, with a story: a fragile delivery by truck, a car to follow, a pick-up to burn at night. People who see a crime call the police, and ambulances pick up those who are run over. Sound the horn to hurry the traffic. Knock over street furniture that tips, breaks and spills. Crashed vehicles catch fire, fires spread, and fire engines from the real stations put them out. GTA-like, city explorer.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
@@ -32,6 +32,13 @@
     <label id="notice" hidden>Méfiance <meter id="doubt" min="0" max="1" low="0.4" high="0.75" optimum="0"></meter></label>
     <label id="task" hidden>Essence versée <meter id="work" min="0" max="1"></meter></label>
   </div>
+  <div id="duty" hidden>
+    <strong id="duty-title"></strong>
+    <span id="duty-order"></span>
+    <span id="duty-left"></span>
+    <label id="duty-gauge" hidden><span id="duty-label"></span> <meter id="duty-meter" min="0" max="1"></meter></label>
+  </div>
+  <div id="dark" hidden>Vous montez chercher le patient…</div>
   <meter id="health" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Santé"></meter>
   <div id="hint" role="status"></div>
 </div>
@@ -96,7 +103,7 @@
 
 <div id="plan" hidden>
   <canvas id="full"></canvas>
-  <p><span id="order">Cliquez sur un endroit pour vous y rendre.</span> Les carrés bleus sont les arrêts de colectivo, les H les hôpitaux et cliniques (bord vert : une guardia), les ronds rouges à lettre les gens qui ont du travail, les clés orange les garages, les $ verts les banques, les traits verts les pistes cyclables, les flammes les incendies. <kbd>M</kbd> ferme le plan.</p>
+  <p><span id="order">Cliquez sur un endroit pour vous y rendre.</span> Les carrés bleus sont les arrêts de colectivo, les H les hôpitaux et cliniques (bord vert : une guardia, où prendre son service d'ambulancier), l'écusson B les pompiers, l'écusson P la police, les ronds rouges à lettre les gens qui ont du travail, les clés orange les garages, les $ verts les banques, les traits verts les pistes cyclables, les flammes les incendies. <kbd>M</kbd> ferme le plan.</p>
 </div>
 
 <main id="start">
@@ -112,8 +119,9 @@
     <div><dt><kbd>V</kbd></dt><dd>vue à la première ou à la troisième personne, à pied comme en véhicule</dd></div>
     <div><dt><kbd>H</kbd></dt><dd>au volant, klaxonner (sonnette à vélo)</dd></div>
     <div><dt><kbd>N</kbd></dt><dd>au volant, allumer ou éteindre les phares</dd></div>
-    <div><dt><kbd>B</kbd></dt><dd>gyrophare et sirène, au volant d'une ambulance ou d'un camion de pompiers</dd></div>
-    <div><dt><kbd>E</kbd></dt><dd>parler, continuer un dialogue, prendre ou verser (touche maintenue), faire réparer devant un garage, entrer dans une banque</dd></div>
+    <div><dt><kbd>B</kbd></dt><dd>gyrophare et sirène, au volant d'une ambulance, d'un camion de pompiers ou d'une voiture de patrouille</dd></div>
+    <div><dt><kbd>J</kbd></dt><dd>dans un de ces véhicules, prendre ou finir son service : pompier, ambulancier, policier</dd></div>
+    <div><dt><kbd>E</kbd></dt><dd>parler, continuer un dialogue, prendre ou verser (touche maintenue), soigner, arrêter un suspect, arroser (ou clic gauche), faire réparer devant un garage, entrer dans une banque</dd></div>
     <div><dt><kbd>P</kbd></dt><dd>partie : missions, sauvegarde, test de fluidité</dd></div>
     <div><dt><kbd>M</kbd></dt><dd>plan du quartier</dd></div>
     <div><dt><kbd>L</kbd></dt><dd>au volant d'un taxi, libre ou hors service</dd></div>

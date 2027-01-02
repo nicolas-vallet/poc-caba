@@ -39,7 +39,7 @@ const rad = (d: number) => (d * Math.PI) / 180;
 
 export function cabOf(kind: VehicleKind, paint: number, spec: VehicleSpec): Cab {
   const f = spec.length / 2, w = spec.width / 2;
-  if (kind === 'auto' || kind === 'taxi') {
+  if (kind === 'auto' || kind === 'taxi' || kind === 'patrullero') {
     const style = styleOf(kind, paint), { lift, belt, a, ra, b, rb } = carLines(style, spec), H = spec.height, wall = style === 'pickup' || style === 'van';
     const sx = b - 1.28, eye: [number, number, number] = [sx + 0.05, Math.min(H - 0.2, belt + 0.34), -0.36];
     return {

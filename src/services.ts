@@ -4,7 +4,7 @@ import type { Vehicle } from './vehicles/fleet';
 import type { VehicleKind } from './vehicles/specs';
 
 /** Pesos for a wreck made new again. Invented: about a dozen taxi rides for a car. */
-const WRECK: Record<VehicleKind, number> = { bici: 10000, moto: 35000, auto: 60000, taxi: 60000, ambulancia: 95000, camion: 115000, colectivo: 125000, autobomba: 145000 };
+const WRECK: Record<VehicleKind, number> = { bici: 10000, moto: 35000, auto: 60000, taxi: 60000, ambulancia: 95000, camion: 115000, colectivo: 125000, autobomba: 145000, patrullero: 65000 };
 /** How long the mechanic works, s. */
 export const WORK = 2.5;
 /** From how far one is served, m: a vehicle in front of the workshop, a person at the door of the bank. */

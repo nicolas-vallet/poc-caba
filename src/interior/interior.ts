@@ -13,7 +13,7 @@ import { behind, blade, column, dashboard, door, extras, ground, hanging, type N
 
 /** Turns of the steering wheel for one of the front wheels, and how far the hands go along. */
 const RATIO = 6, GRIP = 1.15;
-const TOP: Record<string, number> = { auto: 220, taxi: 200, ambulancia: 180, camion: 140, autobomba: 140, colectivo: 120, moto: 180 };
+const TOP: Record<string, number> = { auto: 220, taxi: 200, ambulancia: 180, patrullero: 220, camion: 140, autobomba: 140, colectivo: 120, moto: 180 };
 /** Speeds at which one shifts up, as shares of the top speed. */
 const GEARS = [0, 0.16, 0.32, 0.5, 0.72, 1.02];
 

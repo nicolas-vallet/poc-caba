@@ -136,7 +136,19 @@ export class Player {
   private slide = [0, 0];
   private vy = 0;
   private phase = 0;
-  readonly figure = new Figure();
+  figure = new Figure();
+  private readonly own = this.figure;
+
+  /** Puts on a uniform, or one's own clothes again. */
+  wear(f: Figure | null): void {
+    const next = f ?? this.own, was = this.figure;
+    if (next === was) return;
+    was.hold(null);
+    next.group.visible = was.group.visible;
+    was.group.parent?.add(next.group);
+    was.group.removeFromParent();
+    this.figure = next;
+  }
 
   /** `dir` is the wanted direction on the ground (length 0 … 1). */
   step(dir: { x: number; z: number }, run: boolean, jump: boolean, g: Ground, dt: number): void {

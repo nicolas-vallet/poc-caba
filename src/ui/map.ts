@@ -1,3 +1,5 @@
+import type { Role } from '../duty/site';
+import { shield } from '../duty/shield';
 import { toLonLat } from '../map/geo';
 import { bikeSide, bikeWidth, walkLine } from '../map/roads';
 import type { City } from '../world/city';
@@ -14,6 +16,8 @@ export interface Blazes { fires: readonly { x: number; z: number }[]; engines: r
 
 /** Round minimap and full-screen plan, both cut from one pre-rendered drawing. */
 export class CityMap {
+  /** Where one takes up a service, other than the hospitals. */
+  posts: readonly { x: number; z: number; name: string; role: Role }[] = [];
   private plan = document.createElement('canvas');
   private x0 = Infinity;
   private z0 = Infinity;
@@ -179,6 +183,10 @@ export class CityMap {
       const dx = (s.x - x) * k, dz = (s.z - z) * k;
       if (Math.hypot(dx, dz) < n / 2 + 10) badge(c, s.kind, n / 2 + dx * Math.cos(q) - dz * Math.sin(q), n / 2 + dx * Math.sin(q) + dz * Math.cos(q), n * 0.034);
     }
+    for (const s of this.posts) {
+      const dx = (s.x - x) * k, dz = (s.z - z) * k;
+      if (Math.hypot(dx, dz) < n / 2 + 10) shield(c, s.role, n / 2 + dx * Math.cos(q) - dz * Math.sin(q), n / 2 + dx * Math.sin(q) + dz * Math.cos(q), n * 0.03);
+    }
     if (over || blazes) {
       const q = Math.cos(-yaw - Math.PI / 2) * k, s = Math.sin(-yaw - Math.PI / 2) * k;
       const at = (px: number, pz: number): [number, number] => [n / 2 + (px - x) * q - (pz - z) * s, n / 2 + (px - x) * s + (pz - z) * q];
@@ -245,6 +253,7 @@ export class CityMap {
       c.fillText(h.short, px(h.x), pz(h.z) + 17 * dpr);
     }
     for (const s of this.city.services) badge(c, s.kind, px(s.x), pz(s.z), 7 * dpr);
+    for (const s of this.posts) shield(c, s.role, px(s.x), pz(s.z), 8 * dpr);
     if (over) this.marks(c, over, (a, b) => [px(a), pz(b)], dpr);
     if (blazes) this.blazes(c, blazes, (a, b) => [px(a), pz(b)], dpr);
     this.arrow(c, px(x), pz(z), heading, 10 * dpr);

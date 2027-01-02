@@ -44,13 +44,15 @@ meter { height: 10px; }
 #hint { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); padding: 8px 14px; background: #11161cd9; border-radius: 6px; }
 #hint:empty { display: none; }
 
-#mission { position: absolute; right: 20px; top: 108px; width: 250px; padding: 10px 14px 11px; background: var(--plate); border: 2px solid var(--ink); border-left: 8px solid #e2492f; border-radius: 6px; font-size: 15px; }
-#mission strong, #mission span, #mission label { display: block; }
-#mission strong { font-size: 18px; }
-#left { margin-top: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
-#left.short { color: #ff7a66; }
-#load, #notice, #task { margin-top: 6px; font-size: 14px; }
-#cargo, #doubt, #work { display: block; width: 100%; margin-top: 2px; }
+#mission, #duty { position: absolute; right: 20px; top: 108px; width: 250px; padding: 10px 14px 11px; background: var(--plate); border: 2px solid var(--ink); border-left: 8px solid #e2492f; border-radius: 6px; font-size: 15px; }
+#mission strong, #mission span, #mission label, #duty strong, #duty span, #duty label { display: block; }
+#mission strong, #duty strong { font-size: 18px; }
+#left, #duty-left { margin-top: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#left.short, #duty-left.short { color: #ff7a66; }
+#load, #notice, #task, #duty-gauge { margin-top: 6px; font-size: 14px; }
+#cargo, #doubt, #work, #duty-meter { display: block; width: 100%; margin-top: 2px; }
+#duty-left:empty { display: none; }
+#dark { position: absolute; inset: 0; display: grid; place-items: center; font-size: 21px; background: #07090c; }
 #speech, #failed { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); width: min(620px, calc(100vw - 40px)); padding: 14px 20px 16px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
 #speaker { color: var(--sun); }
 #speech p, #failed p { margin: 4px 0 8px; }

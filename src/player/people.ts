@@ -55,6 +55,8 @@ export interface Walker {
   lost: number; lx: number; lz: number; tries: number;
   /** Somebody with a part to play: never leaves, and goes back to their place. */
   stays?: boolean;
+  /** Somebody else decides where it goes: see duty/. */
+  led?: boolean;
   wound?: Wound | null;
   /** Colour of the umbrella, or -1 for those who forgot it, and how far it is open. */
   brolly: number; open: number;
@@ -243,6 +245,13 @@ export class People {
   }
 
   onDeath: (w: Walker) => void = () => {};
+
+  /** Lies there, hurt or ill, until somebody helps. */
+  collapse(w: Walker, blood: number): void {
+    w.wound = { life: Infinity, dead: false, age: 0, blood, lift: 0, by: null };
+    w.down = FALL;
+    w.task = null;
+  }
 
   /** Everybody who waits for an ambulance, or is in the hands of its crew. */
   wounded(): Walker[] { return this.walkers.flatMap((l) => l.filter((w) => w.wound)); }
@@ -525,6 +534,7 @@ export class People {
       if (wall) { w.x += wall[0]; w.z += wall[1]; w.push = [0, 0]; }
       return;
     }
+    if (w.led) return;
     const wetted = this.rain > 0.1;
     if (w.brolly >= 0) w.open = Math.min(1, Math.max(0, w.open + (wetted ? dt : -dt) * 1.5));
     // Without an umbrella nobody lingers under the rain.

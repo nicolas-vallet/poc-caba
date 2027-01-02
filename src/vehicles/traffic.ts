@@ -75,6 +75,8 @@ export interface Driver {
   rest: { x: number; z: number; since: number };
   /** Goes through red lights once the crossing is clear. */
   bold?: boolean;
+  /** Runs away from somebody: how much faster than usual. */
+  flight?: number;
   /** The street whose light it has decided to ignore. */
   dash?: Edge;
 }
@@ -326,7 +328,7 @@ export class Traffic {
     if (!d) return;
     d.hold = false;
     if (d.bus) return;
-    Object.assign(d, { plan: null, goal: null, arrived: false, bold: false });
+    Object.assign(d, { plan: null, goal: null, arrived: false, bold: false, flight: undefined });
     d.way.length = Math.min(1, d.way.length);
     this.extend(v, d);
   }
@@ -368,7 +370,7 @@ export class Traffic {
   private grumble(v: Vehicle, d: Driver, dt: number, time: number): void {
     d.hush -= dt;
     if (v.speed > 2) d.honks = 0;
-    if (d.hush > 0 || d.honks > 2 || v.siren || d.waited < 3 * d.temper) return;
+    if (d.hush > 0 || d.honks > 2 || v.siren || d.flight || d.waited < 3 * d.temper) return;
     this.heard = this.heard.filter((t) => this.clock - t < 10);
     if (this.heard.length > 3 || this.clock - (this.heard[this.heard.length - 1] ?? -9) < 1.3) { d.hush = 0.5 + this.random(); return; }
     const n = this.complaint(v, time);
@@ -489,7 +491,7 @@ export class Traffic {
     }
     const solid = [...this.fleet.all].filter((v) => Math.hypot(v.x - x, v.z - z) < DROP + 20);
     // Everybody gives way to a siren.
-    this.rank = new Map(this.cars.map((v, i) => [v, v.siren ? i - 1000 : i]));
+    this.rank = new Map(this.cars.map((v, i) => [v, v.siren || v.driver!.flight ? i - 1000 : i]));
     this.inside.clear();
     for (const v of this.cars) { const e = v.driver!.edge, l = this.inside.get(e); if (l) l.push(v); else this.inside.set(e, [v]); }
     this.boxes.clear();
@@ -556,7 +558,7 @@ export class Traffic {
 
   /** May it go through the crossing ahead? Says what it has to wait for. */
   private ask(v: Vehicle, d: Driver, line: number, time: number, side: number, gap: number, lead: number): 'light' | 'exit' | null {
-    const e = d.edge, hub = this.graph.nodes[e.to].hub, lit = this.graph.lit(e.to), rush = v.siren || d.dash === e, a = along(e.pts, e.length, 0).angle;
+    const e = d.edge, hub = this.graph.nodes[e.to].hub, lit = this.graph.lit(e.to), rush = v.siren || !!d.flight || d.dash === e, a = along(e.pts, e.length, 0).angle;
     if (lit && !rush) {
       const st = signalState(time, signalGroup(a));
       if (st === 2 || (st === 1 && line > (v.speed * v.speed) / 7)) return 'light';
@@ -641,17 +643,17 @@ export class Traffic {
     d.settled -= dt;
     if (Math.hypot(v.x - d.rest.x, v.z - d.rest.z) > 10 || d.hold || d.arrived || d.bus?.open) d.rest = { x: v.x, z: v.z, since: this.clock };
     if (d.way[0] && d.on < 0 && d.hub < 0 && this.closed.has(d.way[0].edge) && !d.plan && d.edge.length - d.s > 14) { d.way.length = 0; this.extend(v, d); }
-    const hurry = d.urge > 0, e = d.edge, { cls } = e.road, quiet = cls === 'residential' || cls === 'living_street', light_ = v.kind === 'auto' || v.kind === 'taxi' || v.siren;
+    const hurry = d.urge > 0, e = d.edge, { cls } = e.road, quiet = cls === 'residential' || cls === 'living_street', light_ = v.kind === 'auto' || v.kind === 'taxi' || v.siren, flight = d.flight ?? 1;
     const left = e.length - d.s, next = d.way[0];
-    let want = (quiet ? 8.3 : 13) * d.temper * (v.siren ? 1.3 : v.kind === 'auto' || v.kind === 'taxi' ? 1 : 0.8) * this.pace;
+    let want = (quiet ? 8.3 : 13) * d.temper * (v.siren ? 1.3 : v.kind === 'auto' || v.kind === 'taxi' ? 1 : 0.8) * this.pace * flight;
     if (hurry) want = Math.max(want, Math.min(want * 1.3, LIMIT[quiet ? 1 : 0] * this.pace));
 
     // Slow down for the bends that come.
     const until = (speed: number, far: number, brake = 2) => { want = Math.min(want, Math.sqrt(speed * speed + 2 * brake * Math.max(0, far))); };
-    if (d.on >= 0) want = Math.min(want, next.turn.speed);
+    if (d.on >= 0) want = Math.min(want, next.turn.speed * Math.min(1.3, flight));
     for (let i = d.on < 0 ? 0 : 1, far = d.on < 0 ? -d.s : next.turn.length - d.on - next.turn.in; i < d.way.length && far < 50; i++) {
       const { turn } = d.way[i];
-      until(turn.speed, far + turn.out);
+      until(turn.speed * Math.min(1.3, flight), far + turn.out, flight > 1 ? 4.5 : 2);
       far += turn.out + turn.length - turn.in;
     }
     if (!next && d.goal === null) until(0, left - 12);
@@ -691,7 +693,7 @@ export class Traffic {
       px[i] = p.x - s * o; pz[i] = p.z + c * o; pc[i] = c; ps[i] = s;
     }
     let gap = Infinity, lead = 0, front: Vehicle | null = null, soft = false, block: { gap: number; to: number } | null = null, pull = Infinity;
-    const accel = (light_ ? 2.6 : 1.5) * (hurry ? 1.4 : 1) * v.damage.power, close = hurry ? 1.4 : CLOSE, behind = (hurry ? 0.8 : BEHIND) / this.pace;
+    const accel = (light_ ? 2.6 : 1.5) * (hurry || flight > 1 ? 1.7 : 1) * v.damage.power, close = hurry ? 1.4 : CLOSE, behind = (hurry ? 0.8 : BEHIND) / this.pace;
     /** Follows what is `g` metres ahead and moves at `u` m/s: smooth, and it never ends in its boot. */
     const follow = (g: number, u: number) => {
       const keep = close + Math.max(0, v.speed * behind + (v.speed * (v.speed - u)) / (2 * Math.sqrt(accel * GENTLE)));
@@ -766,7 +768,7 @@ export class Traffic {
     if (line < 18 && d.since === Infinity) d.since = this.clock;
     if (d.hub >= 0 && !d.inside) {
       // Changes its mind while there is time: the light turned, or something keeps it from going.
-      const far = line > (v.speed * v.speed) / 7 + 0.6 || (v.speed < 0.3 && line > -1.5), lit = graph.lit(e.to) && !v.siren && d.dash !== e;
+      const far = line > (v.speed * v.speed) / 7 + 0.6 || (v.speed < 0.3 && line > -1.5), lit = graph.lit(e.to) && !v.siren && !d.flight && d.dash !== e;
       if (far && ((lit && signalState(time, signalGroup(along(e.pts, e.length, 0).angle)) > 0) || d.waited > 1.5 || gap < line)) d.hub = -1;
     }
     if (d.hub < 0 && line < (v.speed * v.speed) / (2 * GENTLE) + 5 && !(e.inner && d.inside)) {
@@ -777,7 +779,7 @@ export class Traffic {
     if (d.hub >= 0) {
       d.gone += Math.max(0, v.speed) * dt;
       if (!graph.lit(e.to)) this.owner.set(e.to, { v, until: this.clock + 0.5 });
-      if (d.dash === e || v.siren) want = Math.min(want, 5.5);
+      if (d.dash === e || v.siren || d.flight) want = Math.min(want, d.flight ? 10 : 5.5);
     }
     if (hold) until(0, line - 0.4, 2.8);
     else if (d.hub >= 0 && line < -1.5) d.inside = true;

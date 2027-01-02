@@ -7,7 +7,7 @@ import { liveryOf, slots } from './ambulances';
 import { flash, type Look, paintCount, parkedMesh, Rig, specOf } from './models';
 import { char, Damage, crumple, type Dent } from './damage';
 import { type Air, CALM, collideWalls, type Contact, type Controls, forward, gyration, resolve, type Solid, stepVehicle, touch, touchCircle, type VehicleState } from './physics';
-import { SPECS, type VehicleKind } from './specs';
+import { SPECS, URGENT, type VehicleKind } from './specs';
 import type { Driver } from './traffic';
 
 const SHOW = 190;
@@ -207,7 +207,7 @@ export class Fleet {
       v.mesh.geometry = v.mesh.userData[close ? 'near' : 'far'];
       if (glass) glass.visible = close && !glass.userData.off;
       v.mesh.castShadow = d < 95;
-      if (v.kind === 'ambulancia' || v.kind === 'autobomba') flash(v.rig?.group ?? v.mesh, v.siren && v.damage.health > 0.15);
+      if (URGENT.has(v.kind)) flash(v.rig?.group ?? v.mesh, v.siren && v.damage.health > 0.15);
       if (d < REACH) this.near.push(v);
     }
   }
@@ -296,6 +296,12 @@ export class Fleet {
       this.group.add(v.rig.group);
     }
     v.place(this.city.height(v.x, v.z));
+  }
+
+  /** A vehicle that has just had an accident: its front is smashed in. */
+  smash(v: Vehicle, dv: number): void {
+    const dents = [-0.45, 0.4].flatMap((k) => v.damage.hit(v.spec, v.spec.length / 2, k * v.spec.width, -1, k * 0.3, dv) ?? []);
+    if (dents.length) this.wound(v, dents);
   }
 
   /** Shows new dents on the model. */

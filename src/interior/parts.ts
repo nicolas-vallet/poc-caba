@@ -217,7 +217,7 @@ export function extras(k: Kit, c: Cab, kind: string): void {
       }, 0, 3600);
     });
   }
-  if (kind === 'ambulancia' || kind === 'autobomba') k.at(face(dx - 0.014, dy - 0.045, zd + (big ? 0.72 : 0.72), 0.1, -0.35), () => {
+  if (kind === 'ambulancia' || kind === 'autobomba' || kind === 'patrullero') k.at(face(dx - 0.014, dy - 0.045, zd + (big ? 0.72 : 0.72), 0.1, -0.35), () => {
     // Siren and beacons, and a radio with its microphone
     k.add('plain', slab(0.2, 0.06, 0.05, 0.005, 0, 0, -0.02), 0x1a1c1f, [0.45, 0]);
     for (let i = 0; i < 5; i++) rocker(k, -0.076 + i * 0.03, 0, (['siren', 'horn', 'light', 'lamp', 'fan'] as Sign[])[i], i ? '#e8ecef' : undefined, i === 0);
