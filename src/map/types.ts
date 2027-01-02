@@ -52,8 +52,8 @@ export interface TileData {
   v?: Ring[];
 }
 
-/** class, name, width, one-way (1 along, -1 against, 0 both), line in metres, 1 if it has a protected cycle lane. */
-export type RoadTuple = [string, string, number, -1 | 0 | 1, number[], 1?];
+/** class, name, width, one-way (1 along, -1 against, 0 both), line in metres, then 1 if it has a two-way protected cycle lane, 2 if its left lane is a one-way cycle lane. */
+export type RoadTuple = [string, string, number, -1 | 0 | 1, number[], (1 | 2)?];
 
 /** A hospital or clinic of the area. Name, address and buildings are real, the exact doors are not always. */
 export interface HospitalData {

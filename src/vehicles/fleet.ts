@@ -164,6 +164,7 @@ export class Fleet {
       if (road.name === r.name)
         walkLine(road.pts, road.length, 1, 1, 1, (cx, cz, a) => {
           const same = Math.cos(a - hit.angle) > 0 ? side : -side;
+          if (same === bikeSide(road)) return;
           const o = (road.width / 2 - 1.5) * same;
           const px = cx - Math.sin(a) * o, pz = cz + Math.cos(a) * o, d = Math.hypot(px - x, pz - z);
           if (d < 110 && clearOfCrossings(this.city.net, road, px, pz, 2) && !this.blocked(px, pz, a, 0))

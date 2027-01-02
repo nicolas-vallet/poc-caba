@@ -161,21 +161,27 @@ class Decor:
         return 1 if r["ow"] == -1 else -1
 
     def cycle_lanes(self):
-        """Marks the streets that have a protected lane, when it fits beside the cars."""
-        g, m = GKBA, []
+        """Marks the streets that have a protected lane, when it fits beside the cars.
+
+        1: two-way lane. 2: one-way lane, which takes the whole left lane of an avenue.
+        """
+        g, m, avenues, links = GKBA, [], defaultdict(list), []
         s = math.sin(math.radians(g["lat"])) ** 2
         merid = g["a"] * (1 - g["e2"]) / (1 - g["e2"] * s) ** 1.5
         normal = g["a"] / math.sqrt(1 - g["e2"] * s) * math.cos(math.radians(g["lat"]))
         for f in json.loads((self.b.city / "cycle_lanes.geojson").read_text())["features"]:
-            if "BIDI" not in f["attributes"]["TIPOLOGIA"] or f["attributes"]["TIPO_C"] != "CALLE":
+            about = f["attributes"]
+            single = about["TIPO_C"] == "AVENIDA" and about["TIPOLOGIA"] == "UNIDIRECCIONAL" and about["CATEGORIA"] == "CICLOVIA"
+            if not single and ("BIDI" not in about["TIPOLOGIA"] or about["CATEGORIA"] != "CICLOVIA"):
                 continue
+            into = avenues[plain(about["NOMBRE"])] if single else m if about["TIPO_C"] == "CALLE" else links
             for p in f["geometry"]["paths"]:
                 q = np.array(p)
                 lon = g["lon"] + np.degrees((q[:, 0] - 1e5) / normal)
                 lat = g["lat"] + np.degrees((q[:, 1] - 1e5) / merid)
                 ln = self.b.project(LineString(np.column_stack([lon, lat])))
                 if ln.intersects(self.b.area.buffer(200)):
-                    m.append(ln)
+                    into.append(ln)
         pts = np.array([ln.interpolate(d).coords[0] for ln in m for d in np.arange(5, ln.length, 25)])
         pts = pts[shapely.contains_xy(self.b.area.buffer(-80), pts[:, 0], pts[:, 1])]
 
@@ -188,17 +194,28 @@ class Decor:
             best = min((miss(x + i, z + j), x + i, z + j)
                        for i in np.arange(-span, span + .1, step) for j in np.arange(-span, span + .1, step))
         print("cycle lanes moved by", best[1:], "mean gap", round(best[0], 2))
-        lanes = unary_union([shapely.transform(ln, lambda p: p + [best[1], best[2]]) for ln in m])
-        km = 0
+        moved = lambda lines: unary_union([shapely.transform(ln, lambda p: p + [best[1], best[2]]) for ln in lines])
+        lanes, links, avenues = moved(m), moved(links), {k: moved(v) for k, v in avenues.items()}
+        near = lambda ln, to: max(to.distance(ln.interpolate(t, normalized=True)) for t in (.1, .3, .5, .7, .9))
+        km = wide = 0
         for r in self.streets:
             ln = r["line"]
-            if r["cls"] not in QUIET or not r["ow"] or r["w"] < 7.4 or ln.length < 8:
+            if not r["ow"]:
+                # A few metres along an avenue, from a lane to the next one across it
+                if r["cls"] not in QUIET and ln.length < 40 and not links.is_empty and near(ln, links) < r["w"] / 2:
+                    r["bike"] = 1
                 continue
-            gaps = [lanes.distance(ln.interpolate(t, normalized=True)) for t in (.1, .3, .5, .7, .9)]
-            if max(gaps) < 9:
-                r["bike"] = True
+            if r["cls"] not in QUIET:
+                # The file follows the lane itself, or the axis: up to half a street away.
+                own = [v for k, v in avenues.items() if plain(r["name"] or "-").split()[-1] in k.replace(",", " ").split()]
+                if own and r["w"] >= 9 and near(ln, own[0]) < r["w"] / 2 + 6:
+                    r["bike"] = 2
+                    wide += ln.length / 1000
+            elif r["w"] >= 7 and ln.length >= 8 and near(ln, lanes) < 9:
+                r["bike"] = 1
                 km += ln.length / 1000
-        self.b.stats["cycle_lane_km"] = round(km, 1)
+        self.b.stats["cycle_lane_km"] = round(km + wide, 1)
+        self.b.stats["avenue_cycle_lane_km"] = round(wide, 1)
 
     def official(self):
         b = self.b

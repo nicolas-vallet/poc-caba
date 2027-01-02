@@ -57,7 +57,7 @@ describe('scenery', () => {
   it('marks the real cycle lanes, and only where they fit', () => {
     const names = new Set(net.roads.filter((r) => r.bike).map((r) => r.name));
     for (const n of ['Bulnes', 'Billinghurst', 'Humahuaca', 'Don Bosco']) expect([...names].some((m) => m.includes(n)), n).toBe(true);
-    for (const r of net.roads) if (r.bike) { expect(r.width).toBeGreaterThanOrEqual(7.4); expect(bikeSide(r)).toBe(r.oneway === -1 ? 1 : -1); }
+    for (const r of net.roads) if (r.bike) { expect(r.width).toBeGreaterThanOrEqual(7); expect(bikeSide(r)).toBe(r.oneway === -1 ? 1 : -1); }
   });
 
   it('leaves the lanes of the traffic free', () => {

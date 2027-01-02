@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BIKE_LANE, bikeSide, RoadNetwork } from '../src/map/roads';
+import { bikeSide, bikeWidth, RoadNetwork } from '../src/map/roads';
 import type { MapIndex, TileData } from '../src/map/types';
-import { type Cyclist, Cyclists } from '../src/vehicles/cyclists';
+import { type Cyclist, Cyclists, rideable } from '../src/vehicles/cyclists';
 import { Fleet, Vehicle } from '../src/vehicles/fleet';
 import { along, StreetGraph } from '../src/vehicles/graph';
 import { type Obstacle, Traffic } from '../src/vehicles/traffic';
@@ -71,7 +71,7 @@ describe('cyclists', () => {
         longest = Math.max(longest, c.driver.waited);
         if (l.edge) {
           const r = l.edge.road, q = along(l.edge.pts, c.driver.s, 0), side = (-(c.v.x - q.x) * Math.sin(q.angle) + (c.v.z - q.z) * Math.cos(q.angle)) * (l.edge.reversed ? -1 : 1) * bikeSide(r);
-          if (side < r.width / 2 - BIKE_LANE + 0.25 || side > r.width / 2) out++;
+          if (side < r.width / 2 - bikeWidth(r) + 0.25 || side > r.width / 2) out++;
           ways.add(`${Math.round(q.x / 90)},${Math.round(q.z / 90)},${l.edge.reversed}`);
           was.set(c, l.to);
         } else if (l.node >= 0 && was.delete(c) && t.graph.nodes[l.node].signal) { crossings++; if (signalState(time, l.group) === 2) red++; }
@@ -87,6 +87,41 @@ describe('cyclists', () => {
     expect(moving / samples).toBeGreaterThan(0.5);
     expect([...ways].some((w) => w.endsWith('true') && ways.has(w.replace('true', 'false')))).toBe(true);
   }, 20000);
+
+  it('have the left lane of Corrientes and Córdoba for themselves, one way', () => {
+    for (const [name, west] of [['Avenida Corrientes', false], ['Avenida Córdoba', true]] as const) {
+      const roads = net.roads.filter((r) => r.name === name && r.cls === 'primary' && r.oneway !== 0), long = (l: typeof roads) => l.reduce((a, r) => a + r.length, 0);
+      expect(long(roads.filter((r) => r.bike && !r.bikeBoth))).toBeGreaterThan(long(roads) * 0.99);
+      const t = town(11), mid = roads.sort((a, b) => Math.abs(a.pts[0]) - Math.abs(b.pts[0]))[0];
+      Object.assign(t.corner, { x: mid.pts[0], z: mid.pts[1] });
+      let riders = 0, wrong = 0, cars = 0, inside = 0;
+      run(t, 60, [], () => {
+        for (const c of t.cyclists.list) { const l = legOf(c); if (l.edge?.road.name === name) { riders++; if (Math.cos(c.v.heading) < 0 !== west) wrong++; } }
+        for (const v of t.traffic.cars) {
+          const d = v.driver!, e = d.edge;
+          if (e.road.name !== name || !e.road.bike || d.s < 20 || d.s > e.length - 20) continue;
+          const q = along(e.pts, d.s, 0), off = -(v.x - q.x) * Math.sin(q.angle) + (v.z - q.z) * Math.cos(q.angle);
+          cars++;
+          if (off - v.spec.width / 2 < -e.road.width / 2 + bikeWidth(e.road) - 0.3) inside++;
+        }
+      });
+      expect(riders).toBeGreaterThan(3000);
+      expect(wrong).toBe(0);
+      expect(cars).toBeGreaterThan(3000);
+      expect(inside / cars).toBeLessThan(0.02);
+    }
+  }, 20000);
+
+  it('pass somebody who stands in the lane of an avenue', () => {
+    const t = town(12, 0), e = t.graph.edges.filter((o) => rideable(o) && !o.road.bikeBoth && o.length > 120)[0], c = t.cyclists.launch(e, 15)!;
+    Object.assign(t.corner, { x: e.pts[0], z: e.pts[1] });
+    t.cyclists.target = 0;
+    const way = c.dist.findIndex((d) => d > 35) * 2, me = { x: c.pts[way], z: c.pts[way + 1], r: 0.32 };
+    let closest = Infinity;
+    run(t, 20, [me], () => { closest = Math.min(closest, c.v.distance(me.x, me.z)); });
+    expect(closest).toBeGreaterThan(0.33); // no contact
+    expect(c.driver.edge !== e || c.driver.s > 60).toBe(true);
+  });
 
   it('do not hold up the cars', () => {
     const pace = (bikes: number) => { const t = town(5); let sum = 0, n = 0; t.cyclists.target = bikes; run(t, 90, [], () => { for (const v of t.traffic.cars) { sum += v.speed; n++; } }); return sum / n; };

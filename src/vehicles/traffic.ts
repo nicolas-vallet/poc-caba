@@ -4,7 +4,7 @@ import { night } from '../world/materials';
 import { type Fleet, REACH, Vehicle } from './fleet';
 import { resolve, touch } from './physics';
 import type { BusNetwork, BusRoute, BusStop } from './buses';
-import { BIKE_LANE } from '../map/roads';
+import { BIKE_LANE, laneCount, type Road } from '../map/roads';
 import { along, type Edge, progress, type StreetGraph } from './graph';
 import { paintCount } from './models';
 import type { VehicleKind } from './specs';
@@ -67,6 +67,9 @@ export interface Service { route: BusRoute; call: number; dwell: number; /** Tru
 /** Something traffic must not run over: x, z, radius. */
 export type Obstacle = { x: number; z: number; r: number; /** A thing, which can be pushed aside. */ soft?: boolean };
 
+/** Lanes that the traffic has in one direction: the left one may belong to the bicycles. */
+const mineOf = (r: Road) => (r.oneway === 0 ? Math.floor(laneCount(r) / 2) : Math.max(1, laneCount(r) - (r.bike && !r.bikeBoth ? 1 : 0)));
+
 /** Distance from the axis of the street, to the right of travel. */
 export function laneOffset(e: Edge, bus: boolean, pick: number): number {
   const { width: w, oneway, cls } = e.road;
@@ -77,17 +80,15 @@ export function laneOffset(e: Edge, bus: boolean, pick: number): number {
     // Cars are parked on one side only where the street is under 9 m.
     return w >= 7 && w < 9 ? (e.reversed ? 0.95 : -0.95) : 0;
   }
-  const lanes = Math.max(oneway === 0 ? 2 : 1, Math.round(w / 3.3)), step = w / lanes;
-  const mine = oneway === 0 ? Math.floor(lanes / 2) : lanes;
+  const step = w / laneCount(e.road), mine = mineOf(e.road);
   const k = bus ? 0 : Math.min(mine - 1, Math.floor(pick * mine));
   return w / 2 - step * (k + 0.5) - (k === 0 ? 0.1 : 0);
 }
 
 /** Lanes that go the same way as the street is travelled, from the right-hand kerb. */
 function lanesOf(e: Edge): number[] {
-  const { width: w, oneway, cls } = e.road;
+  const { cls } = e.road, mine = mineOf(e.road);
   if (cls === 'residential' || cls === 'living_street') return [];
-  const lanes = Math.max(oneway === 0 ? 2 : 1, Math.round(w / 3.3)), mine = oneway === 0 ? Math.floor(lanes / 2) : lanes;
   return Array.from({ length: mine }, (_, k) => laneOffset(e, false, (k + 0.5) / mine));
 }
 

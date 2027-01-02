@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BIKE_LANE, bikeSide } from '../map/roads';
+import { bikeSide, bikeWidth } from '../map/roads';
 import { Crowd, dress } from '../player/people';
 import { signalGroup, signalState } from '../world/sky';
 import { type Fleet, Vehicle } from './fleet';
@@ -16,10 +16,13 @@ const LINE = 3.4;
 /** A blow that stuns a driver for longer than this, s, throws a cyclist off: about 2 m/s of change of speed. */
 const TOUGH = 2.3;
 
-/** Middle of the way a cyclist takes, to the right of travel: the lanes are two-way and everybody keeps right. */
+/** Where a cyclist rides, to the right of the axis of the street: on the right of a two-way lane, in the middle of a one-way lane. */
 export function bikeOffset(e: Edge): number {
-  return (e.road.width / 2 - (BIKE_LANE - 0.25) / 2) * bikeSide(e.road) * (e.reversed ? -1 : 1) + APART / 2;
+  return (e.road.width / 2 - (bikeWidth(e.road) - 0.25) / 2) * bikeSide(e.road) * (e.reversed ? -1 : 1) + (e.road.bikeBoth ? APART / 2 : 0);
 }
+
+/** The lanes of the avenues follow the traffic, the others go both ways. */
+export const rideable = (e: Edge): boolean => e.road.bike && (e.road.bikeBoth || e.drivable);
 
 /** A part of the way: along a lane, from `s` metres in its street, or through a crossing (edge null). */
 interface Leg { from: number; to: number; edge: Edge | null; s: number; /** Crossing that it goes through. */ node: number; group: 0 | 1 }
@@ -46,9 +49,13 @@ export interface Cyclist {
   /** Seconds before it rings again. */
   hush: number;
   stop: 'light' | 'ahead' | null;
+  /** The lane ends here, and nobody may ride back: waits to be out of sight. */
+  last: boolean;
+  /** How far to the right of its usual place it is, and wants to be, to pass somebody; seconds before it comes back. */
+  lat: number; aside: number; until: number;
 }
 
-/** People on bicycles. They only ride on the protected lanes of the map, and turn back where these end. */
+/** People on bicycles. They only ride on the protected lanes of the map, and turn back where a two-way lane ends. */
 export class Cyclists {
   readonly group = new THREE.Group();
   readonly list: Cyclist[] = [];
@@ -69,7 +76,7 @@ export class Cyclists {
   static readonly MAX = 24;
 
   constructor(private graph: StreetGraph, private fleet: Fleet, private traffic: Traffic, private random: () => number = Math.random) {
-    this.lanes = graph.edges.filter((e) => e.road.bike);
+    this.lanes = graph.edges.filter(rideable);
     this.crowds = [false, true].map((long) => new Crowd(long, false, Cyclists.MAX));
     for (const c of this.crowds) this.group.add(c.mesh);
   }
@@ -85,11 +92,11 @@ export class Cyclists {
     return [clear(e.from, along(e.pts, 0, 0).angle), e.length - clear(e.to, along(e.pts, e.length, 0).angle)];
   }
 
-  private back(e: Edge): Edge { return this.graph.nodes[e.to].out.find((o) => o.road === e.road && o.to === e.from && Math.abs(o.length - e.length) < 0.01)!; }
+  private back(e: Edge): Edge | null { return this.graph.nodes[e.to].out.find((o) => o.road === e.road && o.to === e.from && Math.abs(o.length - e.length) < 0.01 && rideable(o)) ?? null; }
 
   /** The next lane after a crossing, straight on more often than not. */
   private choose(e: Edge): Edge | null {
-    const ways = this.graph.nodes[e.to].out.filter((o) => o.road.bike && o.to !== e.from && !this.traffic.closed.has(o));
+    const ways = this.graph.nodes[e.to].out.filter((o) => rideable(o) && o.to !== e.from && !this.traffic.closed.has(o));
     const a = along(e.pts, e.length, 0).angle, weight = (o: Edge) => 0.3 + 2.5 * Math.max(0, Math.cos(along(o.pts, 0, 0).angle - a));
     let r = this.random() * ways.reduce((s, o) => s + weight(o), 0);
     return ways.find((o) => (r -= weight(o)) <= 0) ?? ways[0] ?? null;
@@ -148,22 +155,27 @@ export class Cyclists {
         return;
       }
     }
-    this.turn(c, from, this.span(from)[1]);
+    c.last = !this.turn(c, from, this.span(from)[1]);
   }
 
-  /** Goes back the other way, from s metres in a street. */
-  private turn(c: Cyclist, e: Edge, s: number, tight = false): void {
-    const o = this.back(e), at = e.length - s, end = this.span(o)[1];
+  /** Goes back the other way, from s metres in a street. False where that is not allowed. */
+  private turn(c: Cyclist, e: Edge, s: number, tight = false): boolean {
+    const o = this.back(e);
+    if (!o) return false;
+    const at = e.length - s, end = this.span(o)[1];
     this.join(c, along(e.pts, s, 0).angle, along(o.pts, at, bikeOffset(o)), -1, tight);
     this.follow(c, o, at, Math.max(at + 0.5, end));
+    return true;
   }
 
-  private place(c: Cyclist, at: number): { x: number; z: number; angle: number } {
+  /** Point of the way, `lat` metres to its right. */
+  private place(c: Cyclist, at: number, lat = 0): { x: number; z: number; angle: number } {
     const d = c.dist;
     let lo = 1, hi = d.length - 1;
     while (lo < hi) { const m = (lo + hi) >> 1; if (d[m] < at) lo = m + 1; else hi = m; }
     const i = lo * 2, x = c.pts[i - 2], z = c.pts[i - 1], ux = c.pts[i] - x, uz = c.pts[i + 1] - z, t = Math.max(0, (at - d[lo - 1]) / (d[lo] - d[lo - 1]));
-    return { x: x + ux * t, z: z + uz * t, angle: Math.atan2(uz, ux) };
+    const l = Math.hypot(ux, uz);
+    return { x: x + ux * t - (uz / l) * lat, z: z + uz * t + (ux / l) * lat, angle: Math.atan2(uz, ux) };
   }
 
   /** Direction between both wheels, which smooths the corners of the line. */
@@ -181,7 +193,7 @@ export class Cyclists {
     v.mesh.rotation.order = 'YXZ';
     const c: Cyclist = {
       v, driver, pts: [], dist: [], at: 0, legs: [], end: e, kind: this.random() < 0.6 ? 0 : 2, tint: dress(this.random), pace: 3.9 + this.random() * 1.9,
-      crank: this.random() * 6, up: 1, x: p.x, z: p.z, dx: 0, dz: 0, hush: 0, stop: null,
+      crank: this.random() * 6, up: 1, x: p.x, z: p.z, dx: 0, dz: 0, hush: 0, stop: null, last: false, lat: 0, aside: 0, until: 0,
     };
     this.follow(c, e, s, to);
     v.speed = c.pace * 0.8;
@@ -207,7 +219,7 @@ export class Cyclists {
     if (moved > 20) {
       this.was = { x, z };
       this.around = this.lanes.filter((e) => e.length > 20 && Math.hypot((e.pts[0] + e.pts[e.pts.length - 2]) / 2 - x, (e.pts[1] + e.pts[e.pts.length - 1]) / 2 - z) < FAR + 40);
-      this.metres = this.around.reduce((a, e) => a + e.length, 0) / 2;
+      this.metres = this.around.reduce((a, e) => a + e.length * (e.road.bikeBoth ? 0.5 : 1), 0);
     }
     const want = this.around.length ? Math.ceil(Math.min(this.target, Cyclists.MAX, this.metres / this.spacing) * this.out) : 0;
     for (let n = fresh ? want : 1; n > 0 && this.list.length < want; n--) this.spawn(x, z, fresh);
@@ -221,14 +233,14 @@ export class Cyclists {
         v.driver = null;
         v.mesh.rotation.x = 0;
         this.onOff(c, thrown ? [v.vx, v.vz] : null);
-      } else if (d > DROP || (c.driver.waited > 40 && d > 60)) { this.retire(c); this.list.splice(i, 1); } else this.step(c, dt, time, near, people);
+      } else if (d > DROP || (c.driver.waited > (c.last ? 3 : 40) && d > (c.last ? 35 : 60))) { this.retire(c); this.list.splice(i, 1); } else this.step(c, dt, time, near, people);
     }
     this.draw();
   }
 
   private step(c: Cyclist, dt: number, time: number, near: Vehicle[], people: Obstacle[]): void {
     const { v, driver: d } = c;
-    if (c.dist[c.dist.length - 1] - c.at < 30) this.extend(c);
+    if (!c.last && c.dist[c.dist.length - 1] - c.at < 30) this.extend(c);
     while (c.legs[0].to < c.at - 3) {
       // Forget what is behind.
       const cut = c.dist.findIndex((l) => l >= c.at - 2) - 1;
@@ -252,6 +264,7 @@ export class Cyclists {
       if (bend > 0.06) slow(Math.max(1.2, Math.sqrt(2.1 / bend)), k - 0.5);
       a = b;
     }
+    if (c.last) slow(0, c.dist[c.dist.length - 1] - c.at - 0.3);
     // Lights, or the first to come at the other crossings
     d.urge = d.waited > 7 ? 3 : d.urge - dt; // waited long enough for a turn
     for (const l of c.legs) {
@@ -271,11 +284,24 @@ export class Cyclists {
     const mate = (o: Vehicle) => o.kind === 'bici' && !!o.driver && Math.cos(o.heading - v.heading) < 0.9;
     const first = (o: Vehicle) => o.id > v.id && o.speed > 0.3 && mate(o);
     const folk = people.filter((p) => Math.abs(p.x - v.x) < 13 && Math.abs(p.z - v.z) < 13);
+    const look = (k: number, lat: number) => {
+      const p = this.place(c, c.at + k, lat), t = k / pace, o = close.find((e) => !first(e) && e.distance(p.x - e.vx * t, p.z - e.vz * t) < 0.36);
+      return { o, q: o ? undefined : folk.find((e) => Math.hypot(e.x - p.x, e.z - p.z) < e.r + 0.42) };
+    };
+    let front: Vehicle | undefined;
     for (let k = 1.1; k < 11 && gap === Infinity; k += 0.6) {
-      const p = this.place(c, c.at + k), t = k / pace;
-      const o = close.find((e) => !first(e) && e.distance(p.x - e.vx * t, p.z - e.vz * t) < 0.36), q = o ? null : folk.find((e) => Math.hypot(e.x - p.x, e.z - p.z) < e.r + 0.42);
-      if (o || q) { gap = k - v.spec.length / 2; someone = !!q && !q.soft; soft = !!q?.soft || !!o && o.spec.leans && !o.driver && !o.rig; }
+      const { o, q } = look(k, c.aside);
+      if (o || q) { front = o; gap = k - v.spec.length / 2; someone = !!q && !q.soft; soft = !!q?.soft || !!o && o.spec.leans && !o.driver && !o.rig; }
     }
+    // A lane of an avenue is wide enough to pass somebody.
+    c.until -= dt;
+    const here = c.legs.find((l) => c.at <= l.to)?.edge, room = here && !here.road.bikeBoth ? (bikeWidth(here.road) - 0.25) / 2 - 0.5 : 0;
+    const free = (lat: number) => { for (let k = 0; k < 9; k += 0.6) { const { o, q } = look(k, lat); if (o || q) return false; } return true; };
+    if (!room) c.aside = 0;
+    else if (gap < 8 && !held && c.until < 4 && (front?.kind !== 'bici' || front.speed < c.pace - 0.4)) {
+      const to = [-room, room, 0].filter((l) => Math.abs(l - c.aside) > 0.4).find(free);
+      if (to !== undefined) { c.aside = to; c.until = 6; gap = Infinity; someone = false; }
+    } else if (c.aside && c.until < 0 && free(0)) c.aside = 0;
     d.nudge -= dt;
     if (soft && d.waited > 4) d.nudge = 4;
     if (soft && d.nudge > 0) want = Math.min(want, 1.2); // pushes it aside
@@ -288,14 +314,14 @@ export class Cyclists {
     const leg = c.legs.find((l) => c.at <= l.to) ?? c.legs[c.legs.length - 1];
     if (leg.node >= 0 && v.speed > 0.5) this.traffic.claim(leg.node, v, 0.6); // keeps its turn until it is through
     if (leg.edge) { d.edge = leg.edge; d.s = leg.s + c.at - leg.from; }
-    if (leg.edge && c.stop === 'ahead' && d.waited > 9) {
+    if (leg.edge?.road.bikeBoth && c.stop === 'ahead' && d.waited > 9) {
       // No way through: turns back.
       const e = leg.edge, a = this.heading(c, c.at), here = this.place(c, c.at), s = d.s;
       Object.assign(c, { pts: [], dist: [], legs: [], at: 0 });
       this.put(c, here.x - Math.cos(a), here.z - Math.sin(a));
       this.put(c, here.x, here.z);
       c.at = 1;
-      if (e.length - s > this.span(this.back(e))[1] - 1) this.extend(c); else this.turn(c, e, s, true);
+      if (e.length - s > this.span(this.back(e)!)[1] - 1) this.extend(c); else this.turn(c, e, s, true);
       d.waited = 0;
     }
 
@@ -309,7 +335,10 @@ export class Cyclists {
     if (speed < 0.06 && want < 0.06) speed = 0;
     if (d.back > 0) speed = -0.5;
     c.at = Math.max(0.6, c.at + speed * dt);
-    const p = this.place(c, c.at), h = this.heading(c, c.at), rate = Math.atan2(Math.sin(h - v.heading), Math.cos(h - v.heading)) / Math.max(dt, 1e-3);
+    // Moves sideways no faster than a bicycle can.
+    const drift = Math.max(-1, Math.min(1, (c.aside - c.lat) * 2)) * Math.min(0.8, speed * 0.35);
+    c.lat += drift * dt;
+    const p = this.place(c, c.at, c.lat), h = this.heading(c, c.at) + Math.atan2(drift, Math.max(speed, 1)), rate = Math.atan2(Math.sin(h - v.heading), Math.cos(h - v.heading)) / Math.max(dt, 1e-3);
     c.x = v.x = p.x + c.dx;
     c.z = v.z = p.z + c.dz;
     v.heading = h;

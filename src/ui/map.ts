@@ -1,5 +1,5 @@
 import { toLonLat } from '../map/geo';
-import { BIKE_LANE, bikeSide, walkLine } from '../map/roads';
+import { bikeSide, bikeWidth, walkLine } from '../map/roads';
 import type { City } from '../world/city';
 
 const STYLE: Record<string, string> = { primary: '#f3c04b', secondary: '#f0d488', tertiary: '#efe6cc', residential: '#c9ced3' };
@@ -52,7 +52,7 @@ export class CityMap {
     c.strokeStyle = '#3fae6a';
     c.lineWidth = 5 * SCALE;
     for (const r of city.net.roads) {
-      const side = bikeSide(r) * (r.width / 2 - BIKE_LANE / 2);
+      const side = bikeSide(r) * (r.width / 2 - bikeWidth(r) / 2);
       if (!side) continue;
       const line: number[] = [];
       walkLine(r.pts, r.length, 0, 4, 0, (x, z, a) => line.push(x - Math.sin(a) * side, z + Math.cos(a) * side));

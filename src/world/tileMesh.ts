@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hash2, inPoly } from '../map/geo';
-import { type Road, type RoadNetwork, walkLine } from '../map/roads';
+import { bikeSide, bikeWidth, type Road, type RoadNetwork, walkLine } from '../map/roads';
 import type { FurnitureKind, TileData } from '../map/types';
 import type { CollisionWorld } from './collision';
 import { cycleLanes, dressBuildings, Kit, placeDecor, type Put, railings, treePits } from './decor';
@@ -263,6 +263,7 @@ function markings(d: TileData, size: number, ox: number, oz: number, net: RoadNe
       if (!clearOfCrossings(net, r, x, z, 7)) return;
       for (let l = 1; l < lanes; l++) {
         const o = (l / lanes - 0.5) * r.width;
+        if (o * bikeSide(r) > r.width / 2 - bikeWidth(r) - 0.1) continue; // the separator of the cycle lane is there
         const mid = two && Math.abs(o) < 0.1;
         m.slab(x - ox - Math.sin(a) * o, z - oz + Math.cos(a) * o, 0.015, a, mid ? 7.5 : 3, 0.13, mid ? yellow : white);
       }
