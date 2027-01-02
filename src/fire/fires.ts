@@ -188,6 +188,20 @@ export class Fires {
   /** The engine catches fire in so many seconds. */
   smoulder(v: Vehicle, seconds: number): void { if (!this.done.has(v) && !this.burning(v)) this.hot.set(v, Math.min(seconds, this.hot.get(v) ?? Infinity)); }
 
+  /** Somebody lights petrol poured at (x, z) against something: it catches in so many seconds, and much faster than by itself. */
+  torch(fuel: Fuel, x: number, z: number, seconds: number): void {
+    for (const p of this.pools) if (!p.lit && Math.hypot(p.x - x, p.z - z) < 2.5) p.fuse = Math.min(p.fuse, seconds);
+    this.lit.push({ fuel, x, z, left: seconds + 0.3 });
+  }
+  private lit: { fuel: Fuel; x: number; z: number; left: number }[] = [];
+
+  /** As if it had never burnt around here: the game starts again from an earlier moment. */
+  snuff(x: number, z: number, r: number): void {
+    this.lit = [];
+    for (const f of [...this.list]) { const o = f.fuel.at(); if (Math.hypot(o.x - x, o.z - z) < r) { f.most = 0; this.end(f, 'drowned'); } }
+    for (let i = this.pools.length - 1; i >= 0; i--) if (Math.hypot(this.pools[i].x - x, this.pools[i].z - z) < r) this.pools.splice(i, 1);
+  }
+
   /** The tank is pierced: litres per second of play. */
   leak(v: Vehicle, rate: number, litres = Math.min(9, (TANK[v.kind]?.litres ?? 0) * 0.35)): void {
     if (litres > 0) this.leaks.set(v, { rate, left: litres, pool: null });
@@ -306,6 +320,7 @@ export class Fires {
 
   update(dt: number): void {
     if (dt <= 0) return;
+    for (const t of [...this.lit]) if ((t.left -= dt) <= 0) { this.lit.splice(this.lit.indexOf(t), 1); this.light(t.fuel, t.x, t.z, 0.06); }
     for (const [v, t] of this.hot) {
       if (t <= dt) { this.hot.delete(v); this.light(this.ofVehicle(v)); } else this.hot.set(v, t - dt);
     }

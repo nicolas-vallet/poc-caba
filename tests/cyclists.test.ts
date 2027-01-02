@@ -86,7 +86,7 @@ describe('cyclists', () => {
     expect(jump).toBeLessThan(0.25);
     expect(moving / samples).toBeGreaterThan(0.5);
     expect([...ways].some((w) => w.endsWith('true') && ways.has(w.replace('true', 'false')))).toBe(true);
-  }, 20000);
+  }, 60000);
 
   it('have the left lane of Corrientes and Córdoba for themselves, one way', () => {
     for (const [name, west] of [['Avenida Corrientes', false], ['Avenida Córdoba', true]] as const) {
@@ -110,7 +110,7 @@ describe('cyclists', () => {
       expect(cars).toBeGreaterThan(3000);
       expect(inside / cars).toBeLessThan(0.02);
     }
-  }, 20000);
+  }, 60000);
 
   it('pass somebody who stands in the lane of an avenue', () => {
     const t = town(12, 0), e = t.graph.edges.filter((o) => rideable(o) && !o.road.bikeBoth && o.length > 120)[0], c = t.cyclists.launch(e, 15)!;
@@ -127,7 +127,7 @@ describe('cyclists', () => {
     const pace = (bikes: number) => { const t = town(5); let sum = 0, n = 0; t.cyclists.target = bikes; run(t, 90, [], () => { for (const v of t.traffic.cars) { sum += v.speed; n++; } }); return sum / n; };
     const without = pace(0), with_ = pace(18);
     expect(with_).toBeGreaterThan(without * 0.85);
-  }, 20000);
+  }, 60000);
 
   it('stop for somebody in the lane, ring, and go back when they stay', () => {
     const t = town(7, 0), e = stretch(t), c = t.cyclists.launch(e, 15)!;

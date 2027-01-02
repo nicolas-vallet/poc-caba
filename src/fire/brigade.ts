@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Station } from '../map/types';
 import { Part } from '../player/body';
 import { Figure, type Look } from '../player/player';
+import { go } from '../player/errand';
 import type { Fleet, Vehicle } from '../vehicles/fleet';
 import { along, type Edge, type StreetGraph } from '../vehicles/graph';
 import { disc, finish, STEEL, tube } from '../vehicles/shapes';
@@ -196,25 +197,9 @@ export class Brigade {
   }
 
   private walk(m: Crew, dt: number, pace: number): boolean {
-    // Whatever rolls up to them pushes them aside, standing or not.
-    for (const p of [this.fleet.push(m.x, m.z, 0.3), this.streets.push(m.x, m.z, 0.3)]) if (p) { m.x += p[0]; m.z += p[1]; }
-    if (!m.goal) { m.speed = 0; return true; }
-    const dx = m.goal[0] - m.x, dz = m.goal[1] - m.z, d = Math.hypot(dx, dz);
-    if (d < 0.35) { m.speed = 0; return true; }
-    m.dodge = Math.abs(m.dodge) < dt ? 0 : m.dodge - Math.sign(m.dodge) * dt;
-    const a = Math.atan2(dz, dx) + (m.dodge ? Math.sign(m.dodge) * 1.35 : 0) - m.heading;
-    m.heading += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 9);
-    m.speed += (Math.min(pace, d * 3 + 0.4) - m.speed) * Math.min(1, dt * 6);
-    const ox = m.x, oz = m.z;
-    m.x += Math.cos(m.heading) * m.speed * dt;
-    m.z += Math.sin(m.heading) * m.speed * dt;
-    for (const p of [this.streets.push(m.x, m.z, 0.3), this.fleet.push(m.x, m.z, 0.3)]) if (p) { m.x += p[0]; m.z += p[1]; }
-    // Held by a car or a tree: goes round it, on one side then on the other.
-    m.stuck = Math.hypot(m.x - ox, m.z - oz) < m.speed * dt * 0.4 ? m.stuck + dt : Math.max(0, m.stuck - dt);
-    if (m.stuck > 0.35) { m.stuck = 0; m.dodge = (this.random() < 0.5 ? -1 : 1) * (0.7 + this.random() * 0.9); }
-    m.phase += m.speed * dt * 2.6;
-    if (m.lance && !m.home) { const n = m.trail.length; if (Math.hypot(m.trail[n - 2] - m.x, m.trail[n - 1] - m.z) > 0.9) m.trail.push(m.x, m.z); }
-    return false;
+    const there = go(m, m.goal, dt, pace, [this.fleet.push.bind(this.fleet), this.streets.push], this.random);
+    if (!there && m.lance && !m.home) { const n = m.trail.length; if (Math.hypot(m.trail[n - 2] - m.x, m.trail[n - 1] - m.z) > 0.9) m.trail.push(m.x, m.z); }
+    return there;
   }
 
   private hose(m: Crew, now: number, done: boolean): void {

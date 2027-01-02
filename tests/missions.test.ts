@@ -17,6 +17,8 @@ const net = new RoadNetwork(read('public/map/almagro/roads.json')), graph = new 
 const inside = (x: number, z: number) => index.limit.some((r) => inRing(r, x, z));
 const files = readdirSync('src/missions/files').map((f) => read(`src/missions/files/${f}`) as Mission);
 const entrega = files.find((m) => m.id === 'la-entrega')!;
+/** Nobody burns anything, nobody calls anybody. */
+const peace = { pour: () => {}, ignite: () => {}, flames: () => null, watched: () => false, alert: () => 0, forget: () => {}, dusk: () => {} };
 const DT = 1 / 20;
 
 const memory = (was: Record<string, string> = {}) => ({ was, getItem: (k: string) => was[k] ?? null, setItem: (k: string, v: string) => { was[k] = v; } });
@@ -45,7 +47,7 @@ function play(store = memory()) {
     post: (at, woman, tint) => people.post(at.x, at.z, at.angle, woman, tint),
     around: (w) => people.has(w), dismiss: (w) => people.dismiss(w),
     put: (at) => Object.assign(me, { x: at.x, z: at.z, vehicle: null, driving: false }),
-    send: () => false, vehicles: () => fleet,
+    send: () => false, vehicles: () => fleet, ...peace,
     say: (t) => said.push(t),
   });
   const run = (seconds: number) => { for (let i = 0; i < seconds / DT; i++) missions.update(DT, me); };
@@ -146,6 +148,118 @@ describe('La entrega', () => {
     const s = g.missions.spot(entrega, 'mirta');
     for (let i = 0; i < 400; i++) g.people.update(DT, -900, 900, null, []);
     expect(g.people.positions().some((w) => Math.hypot(w.x - s.x, w.z - s.z) < 1)).toBe(true);
+  });
+});
+
+/** La quema on the real streets: the fire and the police are played by hand. */
+function burn(done: string[] = ['la-entrega', 'la-cola']) {
+  const progress = new Progress(memory()), people = new People(graph), fleet = new Set<Vehicle>(), me: Me = { x: 0, z: 0, vehicle: null, driving: false, up: true };
+  for (const id of done) progress.missions[id] = { done: 1, best: 1 };
+  const city = { lit: new Map<Vehicle, number>(), alert: 0, seen: false, hour: 12, petrol: 0, forgot: 0 }, paid: { pay: number; less: string[] }[] = [];
+  const order = ['la-entrega', 'la-cola', 'la-quema'].map((id) => files.find((m) => m.id === id)!), quema = order[2];
+  const missions = new Missions(order, graph, progress, {
+    spawn: (kind, paint, at) => { const v = new Vehicle(kind, paint, at.x, at.z, at.angle); fleet.add(v); return v; },
+    free: (at) => [...fleet].every((v) => v.distance(at.x, at.z) > 5), release: (v, gone) => { if (gone) fleet.delete(v); }, has: (v) => fleet.has(v),
+    post: (at, woman, tint) => people.post(at.x, at.z, at.angle, woman, tint), around: (w) => people.has(w), dismiss: (w) => people.dismiss(w),
+    put: (at) => Object.assign(me, { x: at.x, z: at.z, vehicle: null, driving: false }), send: () => false, vehicles: () => fleet, say: () => {},
+    pour: (_, _x, _z, l) => { city.petrol += l; }, ignite: (v) => city.lit.set(v, 0.1), flames: (v) => city.lit.get(v) ?? null, watched: () => city.seen,
+    alert: () => city.alert, forget: () => { city.forgot++; city.lit.clear(); city.alert = 0; }, dusk: (h) => { city.hour = h; },
+  });
+  missions.onDone = (_, pay, less) => paid.push({ pay, less });
+  const run = (seconds: number) => { for (let i = 0; i < seconds / DT; i++) missions.update(DT, me); };
+  const go = (x: number, z: number, vehicle: Vehicle | null = null) => { Object.assign(me, { x, z, vehicle, driving: !!vehicle }); if (vehicle) Object.assign(vehicle, { x, z }); run(0.1); };
+  const at = (name: string) => missions.spot(quema, name);
+  const meet = () => { go(at('beto').x + 1, at('beto').z); missions.next(me); while (missions.talking && !missions.asks) missions.next(me); };
+  const use = (seconds: number) => { me.uses = true; run(seconds); me.uses = false; };
+  /** From the offer to the side of the pick-up. */
+  const reach = () => {
+    meet(); missions.answer(true); run(0.1);
+    go(at('bidon').x, at('bidon').z); use(0.1);
+    const car = missions.vehicle('auto')!;
+    go(car.x, car.z, car); run(0.2);
+    go(at('esquina').x, at('esquina').z, car); run(1);
+    return car;
+  };
+  const beside = () => { const v = missions.vehicle('camioneta')!; go(v.x - Math.sin(v.heading) * -1.6, v.z + Math.cos(v.heading) * -1.6); return v; };
+  return { missions, progress, people, fleet, me, city, paid, run, go, at, meet, use, reach, beside };
+}
+
+describe('La quema', () => {
+  it('opens after La cola; until then Beto has his first job to give, and is one person', () => {
+    const offers = (done: string[]) => burn(done).missions.offers().map((m) => m.id).sort();
+    expect(offers([])).toEqual(['la-entrega']);
+    expect(offers(['la-entrega'])).toEqual(['la-cola', 'la-entrega']);
+    expect(offers(['la-entrega', 'la-cola'])).toEqual(['la-cola', 'la-quema']);
+    const g = burn();
+    g.go(g.at('beto').x + 1, g.at('beto').z);
+    expect(g.people.positions().filter((w) => Math.hypot(w.x - g.at('beto').x, w.z - g.at('beto').z) < 4).length).toBe(1);
+  });
+
+  it('is announced by a call', () => {
+    const g = burn();
+    g.go(3000, 3000);
+    const heard = new Set<string>();
+    for (let i = 0; i < 60; i++) { g.run(1); if (g.missions.call) heard.add(`${g.missions.name(g.missions.call.who)} ${g.missions.phone}`); }
+    expect([...heard]).toEqual(['Beto true']);
+    expect(g.missions.call).toBeNull();
+  });
+
+  it('is played from the can of petrol to the pay', () => {
+    const g = burn(), { missions, city } = g, step = () => missions.current?.type;
+    g.reach();
+    expect([step(), missions.can, city.hour]).toEqual(['burn', 'held', 22]);
+    g.use(3);
+    expect(city.petrol).toBe(0); // from the car, and too far
+    const v = g.beside();
+    g.use(2);
+    expect(missions.work).toBeCloseTo(0.5, 1);
+    g.run(2);
+    expect(step()).toBe('burn');
+    g.use(2.2);
+    expect([step(), city.lit.has(v), missions.can]).toEqual(['flee', true, null]);
+    g.go(v.x + 100, v.z);
+    expect(missions.order).toContain('Fuyez');
+    // Seen: away from the fire is not enough.
+    city.alert = 1;
+    missions.report(1);
+    g.go(v.x + 300, v.z);
+    expect([step(), missions.order.includes('cherche')]).toEqual(['flee', true]);
+    city.alert = 0;
+    g.run(0.1);
+    expect([step(), missions.phone]).toEqual(['phone', true]);
+    while (missions.talking) missions.next(g.me);
+    expect(g.paid).toEqual([{ pay: 187000, less: ['la police a été prévenue'] }]);
+  });
+
+  it('pays half when somebody died', () => {
+    const g = burn();
+    g.reach();
+    const v = g.beside();
+    g.missions.death();
+    g.use(4.2);
+    g.go(v.x + 300, v.z);
+    while (g.missions.talking) g.missions.next(g.me);
+    expect(g.progress.cash).toBe(110000);
+  });
+
+  it('fails in front of the firefighters or when the fire dies, and starts again next to a new pick-up', () => {
+    const ways: [string, (g: ReturnType<typeof burn>) => void][] = [['Les bomberos vous ont vu près du feu', (g) => { g.city.seen = true; }], ['Le feu s\'est éteint trop vite', (g) => { g.city.lit.clear(); g.run(6); }]];
+    for (const [reason, spoil] of ways) {
+      const g = burn();
+      g.reach();
+      const was = g.beside();
+      g.use(4.2);
+      g.run(1);
+      spoil(g);
+      g.run(0.1);
+      expect([g.missions.phase, g.missions.reason]).toEqual(['failed', reason]);
+      g.city.seen = false;
+      g.missions.answer(true);
+      g.run(0.1);
+      const now = g.missions.vehicle('camioneta')!, car = g.missions.vehicle('auto')!;
+      expect([g.missions.current!.type, g.missions.can, g.city.forgot, now !== was || now.burnt === 0]).toEqual(['burn', 'held', 1, true]);
+      for (const o of [now, car]) expect(Math.hypot(o.x - g.me.x, o.z - g.me.z)).toBeLessThan(60);
+    }
   });
 });
 

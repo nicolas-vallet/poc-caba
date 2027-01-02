@@ -2,6 +2,9 @@
   "id": "la-cola",
   "title": "La cola",
   "summary": "Suivre Quique depuis l'Hospital Italiano sans se faire repérer, et voir qui il rencontre.",
+  "learnt": "Quique vend à Tito des médicaments qui n'arrivent jamais, et retrouve Mirta en cachette à Boedo. Ils se volent tous entre eux.",
+  "after": "la-entrega",
+  "call": { "who": "tito", "es": "¿Lautaro Sosa? Me llamo Tito, trabajo en el Italiano. Tenemos que hablar de tu hermano. Te espero en Potosí y Gascón.", "fr": "Lautaro Sosa ? Je m'appelle Tito, je travaille à l'Italiano. Il faut qu'on parle de ton frère. Je t'attends à Potosí et Gascón." },
   "contact": "tito",
   "pay": 150000,
   "places": {

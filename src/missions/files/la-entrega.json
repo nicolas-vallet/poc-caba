@@ -2,6 +2,7 @@
   "id": "la-entrega",
   "title": "La entrega",
   "summary": "Livrer le camion de Beto derrière l'Abasto, sans abîmer la marchandise.",
+  "learnt": "Mirta réceptionne la marchandise de Beto derrière l'Abasto. Tout le monde se souvient de Damián, et surtout de ses dettes.",
   "contact": "beto",
   "pay": 180000,
   "cargo": "camion",

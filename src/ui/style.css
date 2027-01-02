@@ -10,6 +10,12 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .4em; margin-right:
 #where { position: absolute; left: 20px; top: 20px; max-width: min(70vw, 520px); padding: 8px 16px 9px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
 #street { display: block; font-size: 21px; line-height: 1.2; }
 #hood { font-size: 14px; color: #b9d6ef; }
+#alert { position: absolute; left: 20px; top: 96px; min-width: 190px; padding: 7px 16px 9px; background: var(--plate); border: 2px solid var(--ink); border-left: 8px solid var(--sun); border-radius: 6px; font-size: 14px; }
+#alert.wanted { border-left-color: #e2492f; }
+#alert strong, #alert span, #alert meter { display: block; }
+#alert strong { font-size: 17px; }
+#alert span:empty { display: none; }
+#alert meter { width: 100%; margin-top: 5px; }
 #clock { position: absolute; right: 20px; top: 20px; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000a; }
 #sky { position: absolute; right: 20px; top: 54px; text-align: right; font-size: 15px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000c; }
 #sky span { display: block; }
@@ -43,8 +49,8 @@ meter { height: 10px; }
 #mission strong { font-size: 18px; }
 #left { margin-top: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #left.short { color: #ff7a66; }
-#load, #notice { margin-top: 6px; font-size: 14px; }
-#cargo, #doubt { display: block; width: 100%; margin-top: 2px; }
+#load, #notice, #task { margin-top: 6px; font-size: 14px; }
+#cargo, #doubt, #work { display: block; width: 100%; margin-top: 2px; }
 #speech, #failed { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); width: min(620px, calc(100vw - 40px)); padding: 14px 20px 16px; background: var(--plate); border: 2px solid var(--ink); border-radius: 6px; }
 #speaker { color: var(--sun); }
 #speech p, #failed p { margin: 4px 0 8px; }

@@ -7,6 +7,7 @@ import { Cyclists } from '../src/vehicles/cyclists';
 import { Fleet, type Vehicle } from '../src/vehicles/fleet';
 import { StreetGraph } from '../src/vehicles/graph';
 import { People } from '../src/player/people';
+import { Rescue } from '../src/player/rescue';
 
 /** Always the same "random" numbers. */
 export function dice(seed: number): () => number {
@@ -49,18 +50,20 @@ export async function town(seed: number, at?: [number, number], full = { cars: 5
   Object.assign(traffic, { target: full.cars, buses: Math.round(full.cars / 5) });
   people.target = full.people;
   cyclists.target = full.bikes;
+  const rescue = new Rescue(graph, fleet, traffic, ambulances, people, { push: (a, b, r) => city.collision.push(a, b, r), height: (a, b) => city.height(a, b) }, random);
   let time = 0;
   const step = (dt: number, extra: Obstacle[] = []) => {
     time += dt;
     fleet.update(x, z);
     fleet.simulate(null, dt / 2);
     fleet.simulate(null, dt / 2);
-    const around = [...people.obstacles(), ...city.props.obstacles(), ...extra];
+    const around = [...people.obstacles(), ...city.props.obstacles(), ...rescue.crews(), ...extra];
     traffic.update(dt, time, x, z, around);
     cyclists.update(dt, time, x, z, around);
     ambulances.update(dt, x, z);
+    rescue.update(dt, x, z);
     people.time = time;
     people.update(dt, x, z, null, fleet.close, [...traffic.cars, ...cyclists.list.map((c) => c.v)]);
   };
-  return { city, graph, fleet, traffic, people, cyclists, network, x, z, step, get time() { return time; } };
+  return { city, graph, fleet, traffic, people, cyclists, ambulances, rescue, network, x, z, step, get time() { return time; } };
 }
