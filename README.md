@@ -56,6 +56,8 @@ V change de vue à pied, au volant, et comme client d'un taxi ou d'un colectivo.
 
 Chaque véhicule a son habitacle (`src/interior/`), construit aux cotes de sa carrosserie : tableau de bord, aiguilles qui suivent la vitesse et le régime, écran avec le vrai plan des rues, radio, sièges, ceintures, portières, mains du joueur sur le volant ou le guidon. Les rétroviseurs montrent ce qui se passe derrière. La pluie ruisselle sur les vitres et les essuie-glaces la chassent ; un pare-brise abîmé se fend. Les matières (cuir, tissu, moquette, métal brossé, bois) sont calculées par le jeu. Une voiture sur deux environ roule avec un ou plusieurs passagers.
 
+Sous le rétroviseur des voitures et des taxis, ou en haut du pare-brise des camions et des colectivos, pend l'un des 22 objets de `src/interior/charms.ts`, ou rien dans un quart des véhicules environ (choix et proportion **inventés**, toujours les mêmes pour un même véhicule). C'est un vrai pendule (`src/interior/sway.ts`) : il part vers l'extérieur des virages, vers l'avant au freinage, vrille et bute contre le pare-brise. Les gouttes de pluie subissent les mêmes forces, plus leur poids et le vent de la vitesse, sur chaque vitre.
+
 Le détail n'existe que pour le véhicule où l'on est : environ 240 000 triangles, retirés en sortant. Les rétroviseurs se contentent d'une rue simplifiée (arbres et véhicules sommaires, seulement les passants de derrière), redessinée une image sur trois en qualité haute, une sur quatre sinon, et jamais quand on ne les regarde pas.
 
 ## Garages et banques

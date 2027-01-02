@@ -11,15 +11,11 @@
 <canvas id="view" aria-label="Vue du jeu"></canvas>
 
 <div id="hud" hidden>
+  <div id="dark" hidden>Vous montez chercher le patient…</div>
+  <div id="corner">
   <div id="where"><strong id="street"></strong><span id="hood"></span></div>
-  <div id="alert" role="status" hidden><strong id="alert-level"></strong><span id="alert-note"></span><meter id="alert-cool" min="0" max="1" aria-label="Temps avant l'oubli"></meter></div>
-  <div id="clock"></div>
-  <div id="sky"><span id="weather"></span><span id="wind"></span></div>
-  <canvas id="mini" width="300" height="300" aria-label="Mini-carte"></canvas>
-  <div id="ride" hidden><div id="dial"><strong id="speed">0</strong><span>km/h</span></div><em id="kind"></em><meter id="wear" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="État du véhicule"></meter></div>
   <div id="taxi" hidden>
-    <strong id="fare"></strong>
-    <span id="fichas"></span>
+    <strong id="fare"></strong><span id="fichas"></span>
     <span id="dest"></span>
     <meter id="mood" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Humeur du client"></meter>
     <span id="cash"></span>
@@ -38,7 +34,12 @@
     <span id="duty-left"></span>
     <label id="duty-gauge" hidden><span id="duty-label"></span> <meter id="duty-meter" min="0" max="1"></meter></label>
   </div>
-  <div id="dark" hidden>Vous montez chercher le patient…</div>
+  <div id="alert" role="status" hidden><strong id="alert-level"></strong><span id="alert-note"></span><meter id="alert-cool" min="0" max="1" aria-label="Temps avant l'oubli"></meter></div>
+  </div>
+  <div id="clock"></div>
+  <div id="sky"><span id="weather"></span><span id="wind"></span></div>
+  <canvas id="mini" width="300" height="300" aria-label="Mini-carte"></canvas>
+  <div id="ride" hidden><div id="dial"><strong id="speed">0</strong><span>km/h</span></div><em id="kind"></em><meter id="wear" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="État du véhicule"></meter></div>
   <meter id="health" min="0" max="1" low="0.3" high="0.6" optimum="1" aria-label="Santé"></meter>
   <div id="gps" hidden><strong id="gps-left"></strong><span id="gps-name"></span></div>
   <div id="hint" role="status"></div>
